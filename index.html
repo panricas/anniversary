@@ -13,7 +13,7 @@
     <link rel="apple-touch-icon" href="./icon.png" />
     <link rel="icon" type="image/png" href="./icon.png" />
     <title>相爱五周年</title>
-    <link rel="stylesheet" href="./index.css?v=1795913935" />
+    <link rel="stylesheet" href="./index.css?v=1795915690" />
   </head>
   <body>
     <div class="app" id="app">
@@ -112,7 +112,7 @@
         <canvas id="cosmosCanvas"></canvas>
         <div class="cosmos-flash"></div>
 
-        <!-- 驾驶舱：穿越时人坐在飞船里，透过舷窗往前看；到达后舱盖打开，人飘进星空 -->
+        <!-- 驾驶舱：穿越时人坐在飞船里，从座位上往前看——两根窗柱、仪表台、握着操纵杆的手；到达后人从风挡飞出去，飘进星空 -->
         <div class="cockpit" id="cockpit">
           <div class="cockpit-glass"></div>
 
@@ -123,11 +123,6 @@
             <path class="hud-line" d="M38 46l-8-8M162 46l8-8M38 154l-8 8M162 154l8 8" />
             <circle class="hud-dot" cx="100" cy="100" r="2" />
           </svg>
-          <p class="hud-data hud-left"><span>航速</span><b id="hudSpeed"></b></p>
-          <p class="hud-data hud-right"><span>已回溯</span><b id="hudBack"></b></p>
-
-          <!-- 舱盖：窗框是一整道拱形的厚玻璃，外面的光穿过它会被折弯，由脚本每帧画 -->
-          <canvas class="cockpit-canopy" id="cockpitCanopy"></canvas>
 
           <!-- 挂在舱顶的小爱心，加速时会被甩起来 -->
           <div class="charm">
@@ -137,58 +132,32 @@
 
           <p class="warp-skip">轻触跳过</p>
 
-          <!-- 仪表台压得很低，只有一个年月读数和两块表；下面垫一条，让表不会被手机底部的横条压住 -->
-          <div class="cockpit-dash">
-            <svg viewBox="0 0 390 108" aria-hidden="true">
-              <defs>
-                <linearGradient id="dashFill" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0" stop-color="#141a36" stop-opacity="0.9" />
-                  <stop offset="0.35" stop-color="#090c1c" stop-opacity="0.96" />
-                  <stop offset="1" stop-color="#03040a" />
-                </linearGradient>
-                <radialGradient id="dashLight" cx="0.5" cy="0" r="0.8">
-                  <stop offset="0" stop-color="#cfe0ff" stop-opacity="0.7" />
-                  <stop offset="0.5" stop-color="#7f9cff" stop-opacity="0.2" />
-                  <stop offset="1" stop-color="#6c8cff" stop-opacity="0" />
-                </radialGradient>
-                <radialGradient id="dashDial" cx="0.5" cy="0.4" r="0.7">
-                  <stop offset="0" stop-color="#0d1530" />
-                  <stop offset="1" stop-color="#04060f" />
-                </radialGradient>
-                <linearGradient id="screenGlass" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0" stop-color="#1a2a5c" stop-opacity="0.55" />
-                  <stop offset="0.5" stop-color="#070d24" stop-opacity="0.7" />
-                  <stop offset="1" stop-color="#050a1c" stop-opacity="0.85" />
-                </linearGradient>
-                <clipPath id="dashClip">
-                  <path d="M0 108V40C46 34 96 29 128 26 150 24 162 12 195 12s45 12 67 14c32 3 82 8 128 14v68Z" />
-                </clipPath>
-              </defs>
+          <!-- 舱本身是一张渲染好的图，贴着屏幕底、宽度铺满，高出屏幕的部分从上面裁掉。上面再叠一张
+               「隧道的光打在舱上」的图，推力越大越亮。读数按图里三块屏的位置叠上去（图是 390 × 929 个单位） -->
+          <div class="cockpit-shell">
+            <img class="cockpit-body" src="./art/cockpit.webp?v=1795915690" alt="" decoding="async" />
+            <img class="cockpit-lit" src="./art/cockpit-lit.webp?v=1795915690" alt="" decoding="async" />
+            <svg class="cockpit-read" viewBox="0 0 390 929" aria-hidden="true">
+              <!-- 中屏：年月一路往回跳，下面一条走了多远 -->
+              <path class="read-mark" d="M140 664v-6h6M250 664v-6h-6M140 718v6h6M250 718v6h-6" />
+              <text class="screen-date" id="warpDate" x="195" y="703"></text>
+              <path class="read-track" d="M152 718h86" />
+              <path class="read-go" d="M152 718h86" />
 
-              <path d="M0 108V40C46 34 96 29 128 26 150 24 162 12 195 12s45 12 67 14c32 3 82 8 128 14v68Z" fill="url(#dashFill)" />
-              <rect class="dash-light" width="390" height="108" fill="url(#dashLight)" clip-path="url(#dashClip)" />
-              <path class="dash-edge" d="M0 40C46 34 96 29 128 26 150 24 162 12 195 12s45 12 67 14c32 3 82 8 128 14" />
+              <!-- 左屏：航速 -->
+              <circle class="dial-ticks" cx="87" cy="675" r="15.500" />
+              <path class="dial-arc" d="M75.330 686.670A16.500 16.500 0 1 1 98.670 686.670" />
+              <line class="gauge-needle" x1="87" y1="675" x2="87" y2="661.500" />
+              <circle class="dial-hub" cx="87" cy="675" r="1.800" />
+              <text class="read-num" id="hudSpeed" x="87" y="707"></text>
 
-              <!-- 中间的读数：年月一路往回跳 -->
-              <rect class="screen" x="129" y="28" width="132" height="56" rx="10" />
-              <path class="screen-shine" d="M139 29.500h112" />
-              <text class="screen-date" id="warpDate" x="195" y="68"></text>
-
-              <!-- 左边：航速表 -->
-              <circle class="dial" cx="62" cy="76" r="27" />
-              <circle class="dial-ticks" cx="62" cy="76" r="21" />
-              <path class="dial-arc" d="M47.150 90.850A21 21 0 1 1 76.850 90.850" />
-              <line class="gauge-needle" x1="62" y1="76" x2="62" y2="58" />
-              <circle class="dial-hub" cx="62" cy="76" r="2.800" />
-
-              <!-- 右边：倒着走的钟 -->
-              <circle class="dial" cx="328" cy="76" r="27" />
-              <circle class="clock-ticks" cx="328" cy="76" r="22" />
-              <line class="clock-hour" x1="328" y1="76" x2="328" y2="64" />
-              <line class="clock-minute" x1="328" y1="76" x2="328" y2="57" />
-              <circle class="dial-hub" cx="328" cy="76" r="2.800" />
+              <!-- 右屏：倒着走的钟，和已经回溯了几个月 -->
+              <circle class="clock-ticks" cx="303" cy="675" r="15.500" />
+              <line class="clock-hour" x1="303" y1="675" x2="303" y2="666" />
+              <line class="clock-minute" x1="303" y1="675" x2="303" y2="661.500" />
+              <circle class="dial-hub" cx="303" cy="675" r="1.800" />
+              <text class="read-num" id="hudBack" x="303" y="707"></text>
             </svg>
-            <i class="dash-base"></i>
           </div>
         </div>
 
@@ -239,7 +208,7 @@
     </div>
 
     <!-- 正文是加密的：lock.js 验过密码、解开之后，才由它去加载 index.js -->
-    <script src="./vault.js?v=1795913935"></script>
-    <script src="./lock.js?v=1795913935"></script>
+    <script src="./vault.js?v=1795915690"></script>
+    <script src="./lock.js?v=1795915690"></script>
   </body>
 </html>

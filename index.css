@@ -1439,7 +1439,7 @@ button {
   inset: 0;
   opacity: 0;
   pointer-events: none;
-  background: radial-gradient(circle at 50% 42%, #fff, rgba(190, 210, 255, 0.7) 35%, rgba(120, 150, 255, 0) 78%);
+  background: radial-gradient(circle at 50% var(--aim, 42%), #fff, rgba(190, 210, 255, 0.7) 35%, rgba(120, 150, 255, 0) 78%);
 }
 
 .cosmos.is-sky .cosmos-flash {
@@ -1450,8 +1450,9 @@ button {
   from { opacity: 0.95; }
 }
 
-/* 驾驶舱：穿越时人坐在飞船里往前看。--surge 是当前推力（0–1），--spin 是钟倒转的圈数，
-   --sway 是挂饰甩起的角度，都由脚本每帧写入 */
+/* 驾驶舱：穿越时人坐在飞船里往前看。--surge 是当前推力（0–1），--go 是这一程走了多少（0–1），
+   --spin 是钟倒转的圈数，--sway 是挂饰甩起的角度，都由脚本每帧写入；
+   --aim 是视线正对的那一点（也是隧道尽头）离屏幕顶多远，跟着舱的图走，尺寸变了由脚本写 */
 .cockpit {
   position: absolute;
   /* 四周多出一圈，抖起来不会露出边 */
@@ -1465,30 +1466,24 @@ button {
   opacity: 1;
 }
 
-/* 舷窗玻璃：弧面兜住的一片天光、仪表台映在下沿的光，四周一圈暗角；隧道越亮，玻璃边上映的光越多。
-   玻璃是鼓出去的，上面的反光是顺着拱弯的月牙，和窗框一起由脚本画 */
+/* 风挡玻璃：左上角兜住的一片天光，四周一圈暗角；隧道越亮，玻璃边上映的光越多。舱的图盖在它上面，
+   所以只有窗里看得到 */
 .cockpit-glass {
   position: absolute;
   inset: 0;
   background:
-    radial-gradient(70% 15% at 50% 87%, rgba(110, 160, 255, calc(0.05 + var(--surge, 0) * 0.09)), transparent 72%),
-    radial-gradient(62% 30% at 10% 7%, rgba(205, 228, 255, 0.075), transparent 70%),
-    radial-gradient(40% 22% at 94% 20%, rgba(205, 228, 255, 0.04), transparent 70%),
-    radial-gradient(95% 70% at 50% 42%, transparent 60%, rgba(2, 3, 10, 0.42));
+    radial-gradient(62% 30% at 14% 9%, rgba(205, 228, 255, 0.06), transparent 70%),
+    radial-gradient(40% 22% at 90% 22%, rgba(205, 228, 255, 0.035), transparent 70%),
+    radial-gradient(95% 70% at 50% var(--aim, 42%), transparent 60%, rgba(2, 3, 10, 0.42));
   box-shadow: inset 0 0 calc(34px + var(--surge, 0) * 56px) rgba(120, 170, 255, calc(0.06 + var(--surge, 0) * 0.18));
 }
 
-/* 舱盖那道拱形的厚玻璃由脚本画在这张画布上（见 index.js 的 canopy） */
-.cockpit-canopy {
-  transform-origin: 50% 42%;
-}
-
-/* 玻璃上的瞄准环和读数 */
+/* 玻璃上的瞄准环 */
 .hud {
   position: absolute;
   left: 50%;
-  top: 42%;
-  width: 46%;
+  top: calc(var(--aim, 42%) + 4px);
+  width: 38%;
   transform: translate(-50%, -50%);
   overflow: visible;
   fill: none;
@@ -1515,41 +1510,9 @@ button {
   stroke: none;
 }
 
-.hud-data {
-  position: absolute;
-  top: 42%;
-  margin-top: 27%;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  font-family: var(--sans);
-  font-size: 10px;
-  line-height: 1.4;
-  letter-spacing: 0.24em;
-  color: rgba(150, 215, 255, 0.5);
-}
-
-.hud-data b {
-  font-size: 14px;
-  font-weight: 300;
-  letter-spacing: 0.08em;
-  font-variant-numeric: tabular-nums;
-  color: #dff2ff;
-  text-shadow: 0 0 10px rgba(120, 200, 255, 0.8);
-}
-
-.hud-left {
-  left: 17%;
-}
-
-.hud-right {
-  right: 17%;
-  text-align: right;
-}
-
 .charm {
   position: absolute;
-  left: 71%;
+  left: 66%;
   top: 0;
   width: 18px;
   margin-left: -10px;
@@ -1586,97 +1549,113 @@ button {
   color: rgba(238, 243, 255, 0.4);
 }
 
-/* 仪表台：贴着屏幕底，表和读数都留在手机底部横条之上 */
-.cockpit-dash {
+/* 舱：图是 390 × 929 个单位，视线正对的点在 (195, 439)。贴着底、宽度铺满，手机没那么长，上面一截裁掉 */
+.cockpit-shell {
   position: absolute;
   left: 0;
   right: 0;
   bottom: 0;
+  aspect-ratio: 390 / 929;
+  transform-origin: 50% 47.25%;
+}
+
+.cockpit-shell img,
+.cockpit-read {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* 隧道打在舱上的光：熄火时只剩一点，推力越大越亮 */
+.cockpit-lit {
+  opacity: calc(0.14 + var(--surge, 0) * 0.86);
+  will-change: opacity;
+}
+
+/* 三块屏上的读数 */
+.cockpit-read {
+  overflow: visible;
   font-family: var(--sans);
 }
 
-.cockpit-dash svg {
-  display: block;
-  width: 100%;
-  overflow: visible;
-}
-
-.dash-base {
-  display: block;
-  /* 驾驶舱四周比屏幕多出 4px，这里一并垫上 */
-  height: calc(max(var(--safe-bottom), 6px) + 4px);
-  margin-top: -1px;
-  background: #03040a;
-}
-
-.dash-light {
-  opacity: calc(0.12 + var(--surge, 0) * 0.6);
-}
-
-.dash-edge {
-  fill: none;
-  stroke: rgba(170, 205, 255, calc(0.3 + var(--surge, 0) * 0.4));
-  stroke-width: 1;
-}
-
-/* 读数是嵌在台面上的一小块玻璃 */
-.screen {
-  fill: url(#screenGlass);
-  stroke: rgba(140, 190, 255, 0.5);
-  stroke-width: 1;
-  filter: drop-shadow(0 0 8px rgba(90, 150, 255, 0.4));
-}
-
-.screen-shine {
-  fill: none;
-  stroke: rgba(225, 240, 255, 0.55);
-  stroke-width: 1;
-  stroke-linecap: round;
-}
-
-.cockpit-dash text {
+.cockpit-read text {
   text-anchor: middle;
 }
 
 .screen-date {
   font-family: var(--numeral);
-  font-size: 31px;
+  font-size: 29px;
   letter-spacing: 1px;
   font-variant-numeric: tabular-nums;
   fill: #fff;
-  filter: drop-shadow(0 0 8px rgba(140, 190, 255, 0.95));
+  filter: drop-shadow(0 0 7px rgba(140, 190, 255, 0.95));
 }
 
-.dial {
-  fill: url(#dashDial);
-  stroke: rgba(150, 190, 255, 0.5);
-  stroke-width: 1.2;
-}
-
+.read-mark,
+.read-track,
+.read-go,
 .dial-ticks,
 .clock-ticks,
 .dial-arc {
   fill: none;
 }
 
-.dial-ticks {
-  stroke: rgba(160, 200, 255, 0.6);
-  stroke-width: 4.5;
-  stroke-dasharray: 1.2 4.298;
+.read-mark {
+  stroke: rgba(170, 205, 255, 0.5);
+  stroke-width: 0.8;
 }
 
-.clock-ticks {
-  stroke: rgba(160, 200, 255, 0.7);
-  stroke-width: 4.5;
-  stroke-dasharray: 1.4 10.119;
-  stroke-dashoffset: 0.7;
+.read-track,
+.read-go {
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+
+.read-track {
+  stroke: rgba(170, 205, 255, 0.2);
+}
+
+.read-go {
+  stroke: #dbe8ff;
+  stroke-dasharray: 86;
+  stroke-dashoffset: calc(86px - var(--go, 0) * 86px);
+  filter: drop-shadow(0 0 3px rgba(140, 190, 255, 0.9));
+}
+
+.read-num {
+  font-size: 8.5px;
+  letter-spacing: 0.06em;
+  font-variant-numeric: tabular-nums;
+}
+
+#hudSpeed {
+  fill: #ffe2b4;
+}
+
+#hudBack {
+  fill: #c9f4ff;
+}
+
+.dial-ticks {
+  stroke: rgba(255, 214, 160, 0.65);
+  stroke-width: 3;
+  stroke-dasharray: 0.9 3.158;
 }
 
 .dial-arc {
-  stroke: var(--gold);
-  stroke-width: 1.4;
+  stroke: #ffc27a;
+  stroke-width: 1;
   stroke-linecap: round;
   opacity: 0.8;
+}
+
+.clock-ticks {
+  stroke: rgba(170, 236, 255, 0.75);
+  stroke-width: 3;
+  stroke-dasharray: 1 7.116;
+  stroke-dashoffset: 0.5;
 }
 
 .gauge-needle,
@@ -1686,72 +1665,57 @@ button {
 }
 
 .gauge-needle {
-  stroke: #ff8a6a;
-  stroke-width: 2;
-  transform-origin: 62px 76px;
+  stroke: #fff1dc;
+  stroke-width: 1.5;
+  transform-origin: 87px 675px;
   transform: rotate(calc(-135deg + var(--surge, 0) * 262deg));
-  filter: drop-shadow(0 0 3px #ff8a6a);
+  filter: drop-shadow(0 0 2.5px #ffb060);
 }
 
 .clock-hour,
 .clock-minute {
-  stroke: #eef3ff;
-  transform-origin: 328px 76px;
+  stroke: #eefcff;
+  transform-origin: 303px 675px;
 }
 
 .clock-hour {
-  stroke-width: 2.6;
+  stroke-width: 2;
   transform: rotate(calc(50deg + var(--spin, 0) * -30deg));
 }
 
 .clock-minute {
-  stroke-width: 1.6;
+  stroke-width: 1.2;
   transform: rotate(calc(var(--spin, 0) * -360deg));
 }
 
 .dial-hub {
-  fill: #dfe8ff;
+  fill: #fff;
 }
 
-/* 坐进去：舱盖从头顶合上，仪表台从下面升起来，灯依次亮 */
-.cosmos.is-warp .cockpit-canopy {
-  animation: canopy-in 0.8s var(--ease) backwards;
-}
-
-.cosmos.is-warp .cockpit-dash {
-  animation: dash-in 0.8s var(--ease) backwards;
+/* 坐进去：舱从四周合拢到眼前，瞄准环和挂饰随后亮起来 */
+.cosmos.is-warp .cockpit-shell {
+  animation: seat-in 0.9s var(--ease) backwards;
 }
 
 .cosmos.is-warp .hud,
-.cosmos.is-warp .hud-data,
 .cosmos.is-warp .charm,
 .cosmos.is-warp .warp-skip {
   animation: fade-in 0.6s ease 0.6s backwards;
 }
 
-@keyframes canopy-in {
-  from { transform: scale(1.5); opacity: 0; }
+@keyframes seat-in {
+  from { transform: scale(1.45); opacity: 0; }
 }
 
-@keyframes dash-in {
-  from { transform: translateY(100%); }
-}
-
-/* 到了：舱盖向四周打开，仪表台沉下去，人飘进星空 */
-.cosmos.is-sky .cockpit-canopy {
-  transform: scale(3);
+/* 到了：人从风挡正中间飞出去，窗柱往两边、仪表台往下退开，飘进星空 */
+.cosmos.is-sky .cockpit-shell {
+  transform: scale(3.4);
   opacity: 0;
   transition: transform 1.2s cubic-bezier(0.5, 0, 0.8, 0.5), opacity 0.5s ease 0.7s;
 }
 
-.cosmos.is-sky .cockpit-dash {
-  transform: translateY(110%) scale(1.25);
-  transition: transform 0.9s cubic-bezier(0.5, 0, 0.8, 0.4);
-}
-
 .cosmos.is-sky .cockpit-glass,
 .cosmos.is-sky .hud,
-.cosmos.is-sky .hud-data,
 .cosmos.is-sky .charm,
 .cosmos.is-sky .warp-skip {
   opacity: 0;
