@@ -1,0 +1,5 @@
+# 明文只放在仓库外面的 anniversary-private/，这里只收加密后的 vault/
+/data.js
+/photos/
+/music/
+.DS_Store

@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="theme-color" content="#110d0c" />
+    <!-- 从 Safari「添加到主屏幕」后像 App 一样全屏打开，没有浏览器和微信的栏 -->
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="相爱五周年" />
+    <link rel="apple-touch-icon" href="./icon.png" />
+    <link rel="icon" type="image/png" href="./icon.png" />
+    <title>相爱五周年</title>
+    <link rel="stylesheet" href="./index.css?v=1795913935" />
+  </head>
+  <body>
+    <div class="app" id="app">
+      <main class="pages" id="pages">
+        <section class="page hero" id="hero">
+          <div class="hero-bg" id="heroBg"></div>
+          <div class="hero-main">
+            <p class="hero-eyebrow anim" style="--i: 0">相爱</p>
+            <div class="hero-numeral anim" style="--i: 1">
+              <span class="hero-digit" id="heroYears">5</span>
+              <span class="hero-unit">周年</span>
+            </div>
+            <h1 class="hero-names anim" style="--i: 4">
+              <span class="gothic" id="heroMe"></span>
+              <i>&amp;</i>
+              <span class="gothic" id="heroHer"></span>
+            </h1>
+            <p class="hero-dates anim" style="--i: 5" id="heroDates"></p>
+          </div>
+          <div class="hero-counter anim" style="--i: 8">
+            <p class="eyebrow">我们已经相爱</p>
+            <p class="hero-counter-days"><span id="counterDays">0</span><em>天</em></p>
+            <p class="hero-counter-clock" id="counterClock"></p>
+          </div>
+        </section>
+
+        <!-- 时间线的每个节点会作为一整屏插入到这里，每一屏上有进入星空相册的按钮 -->
+
+        <section class="page deck-page" id="deckPage">
+          <header class="page-head">
+            <p class="eyebrow anim" style="--i: 0">照片</p>
+            <h2 class="anim" style="--i: 1">被留下来的瞬间</h2>
+          </header>
+          <div class="deck" id="deck"></div>
+          <p class="deck-meta anim" style="--i: 3">
+            <b id="deckIndex">01</b> / <span id="deckTotal">00</span>
+            <span class="deck-tip">左右滑动翻看</span>
+          </p>
+        </section>
+
+        <section class="page numbers-page" id="numbersPage">
+          <header class="page-head">
+            <p class="eyebrow anim" style="--i: 0">数字</p>
+            <h2 class="anim" style="--i: 1">换一种方式数一数</h2>
+          </header>
+          <div class="numbers" id="numbersList"></div>
+        </section>
+
+        <section class="page letter-page" id="letterPage">
+          <header class="page-head">
+            <p class="eyebrow anim" style="--i: 0">一封信</p>
+            <h2 class="anim" style="--i: 1">想对你说</h2>
+          </header>
+          <button class="envelope anim" style="--i: 3" id="envelope" type="button" data-tap="open" aria-label="打开信封">
+            <span class="envelope-back"></span>
+            <span class="envelope-paper"></span>
+            <span class="envelope-front"></span>
+            <span class="envelope-flap"></span>
+            <span class="envelope-seal">
+              <svg viewBox="0 0 32 30" aria-hidden="true"><path d="M16 28.5C6 21 1.5 15.5 1.5 9.5c0-4.500 3.500-8 7.800-8 2.700 0 5.100 1.400 6.700 3.600 1.600-2.200 4-3.600 6.700-3.600 4.300 0 7.800 3.500 7.800 8 0 6-4.500 11.500-14.500 19z" /></svg>
+            </span>
+          </button>
+          <p class="letter-tip anim" style="--i: 5">点一下信封</p>
+        </section>
+
+        <section class="page ending" id="ending">
+          <p class="ending-text" id="endingText"></p>
+          <button class="ending-heart anim" style="--i: 8" id="endingHeart" type="button" data-tap="heart" aria-label="点一下">
+            <svg viewBox="0 0 32 30" aria-hidden="true"><path d="M16 28.5C6 21 1.5 15.5 1.5 9.5c0-4.500 3.500-8 7.800-8 2.700 0 5.100 1.400 6.700 3.600 1.600-2.200 4-3.600 6.700-3.600 4.300 0 7.800 3.500 7.800 8 0 6-4.500 11.500-14.500 19z" /></svg>
+          </button>
+          <p class="ending-tip anim" style="--i: 10">点一下爱心，或者点屏幕任意位置</p>
+        </section>
+      </main>
+
+      <canvas class="fx" id="fx"></canvas>
+      <div class="progress"><i id="progressBar"></i></div>
+      <div class="swipe-hint" id="swipeHint">
+        <svg viewBox="0 0 24 14" aria-hidden="true"><path d="M2 12 12 2l10 10" /></svg>
+        <span>上滑</span>
+      </div>
+      <button class="music" id="music" type="button" aria-label="背景音乐" hidden>♪</button>
+
+      <div class="sheet" id="sheet" hidden>
+        <article class="sheet-scroll" id="letterBody"></article>
+        <button class="sheet-close" id="sheetClose" type="button" data-tap="close">收起</button>
+      </div>
+
+      <div class="lightbox" id="lightbox" data-tap="close" hidden>
+        <img id="lightboxImg" alt="" />
+        <p id="lightboxCaption"></p>
+      </div>
+
+      <!-- 星空相册：从时间线的某一年进入，坐在飞船驾驶舱里穿过时光隧道，到达后这一年的照片是天上的星星 -->
+      <div class="cosmos" id="cosmos" hidden>
+        <canvas class="cosmos-deep" id="cosmosDeep"></canvas>
+        <canvas id="cosmosCanvas"></canvas>
+        <div class="cosmos-flash"></div>
+
+        <!-- 驾驶舱：穿越时人坐在飞船里，透过舷窗往前看；到达后舱盖打开，人飘进星空 -->
+        <div class="cockpit" id="cockpit">
+          <div class="cockpit-glass"></div>
+
+          <svg class="hud" viewBox="0 0 200 200" aria-hidden="true">
+            <circle class="hud-ring" cx="100" cy="100" r="86" />
+            <circle class="hud-ticks" cx="100" cy="100" r="72" />
+            <path class="hud-line" d="M100 4v12M100 184v12M4 100h12M184 100h12M82 100h-12M118 100h12M100 82v-12M100 118v12" />
+            <path class="hud-line" d="M38 46l-8-8M162 46l8-8M38 154l-8 8M162 154l8 8" />
+            <circle class="hud-dot" cx="100" cy="100" r="2" />
+          </svg>
+          <p class="hud-data hud-left"><span>航速</span><b id="hudSpeed"></b></p>
+          <p class="hud-data hud-right"><span>已回溯</span><b id="hudBack"></b></p>
+
+          <!-- 舱盖：窗框是一整道拱形的厚玻璃，外面的光穿过它会被折弯，由脚本每帧画 -->
+          <canvas class="cockpit-canopy" id="cockpitCanopy"></canvas>
+
+          <!-- 挂在舱顶的小爱心，加速时会被甩起来 -->
+          <div class="charm">
+            <i></i>
+            <svg viewBox="0 0 32 30" aria-hidden="true"><path d="M16 28.500C6 21 1.500 15.500 1.500 9.500c0-4.500 3.500-8 7.800-8 2.700 0 5.100 1.400 6.700 3.600 1.600-2.200 4-3.600 6.700-3.600 4.300 0 7.800 3.500 7.800 8 0 6-4.500 11.500-14.500 19z" /></svg>
+          </div>
+
+          <p class="warp-skip">轻触跳过</p>
+
+          <!-- 仪表台压得很低，只有一个年月读数和两块表；下面垫一条，让表不会被手机底部的横条压住 -->
+          <div class="cockpit-dash">
+            <svg viewBox="0 0 390 108" aria-hidden="true">
+              <defs>
+                <linearGradient id="dashFill" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0" stop-color="#141a36" stop-opacity="0.9" />
+                  <stop offset="0.35" stop-color="#090c1c" stop-opacity="0.96" />
+                  <stop offset="1" stop-color="#03040a" />
+                </linearGradient>
+                <radialGradient id="dashLight" cx="0.5" cy="0" r="0.8">
+                  <stop offset="0" stop-color="#cfe0ff" stop-opacity="0.7" />
+                  <stop offset="0.5" stop-color="#7f9cff" stop-opacity="0.2" />
+                  <stop offset="1" stop-color="#6c8cff" stop-opacity="0" />
+                </radialGradient>
+                <radialGradient id="dashDial" cx="0.5" cy="0.4" r="0.7">
+                  <stop offset="0" stop-color="#0d1530" />
+                  <stop offset="1" stop-color="#04060f" />
+                </radialGradient>
+                <linearGradient id="screenGlass" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0" stop-color="#1a2a5c" stop-opacity="0.55" />
+                  <stop offset="0.5" stop-color="#070d24" stop-opacity="0.7" />
+                  <stop offset="1" stop-color="#050a1c" stop-opacity="0.85" />
+                </linearGradient>
+                <clipPath id="dashClip">
+                  <path d="M0 108V40C46 34 96 29 128 26 150 24 162 12 195 12s45 12 67 14c32 3 82 8 128 14v68Z" />
+                </clipPath>
+              </defs>
+
+              <path d="M0 108V40C46 34 96 29 128 26 150 24 162 12 195 12s45 12 67 14c32 3 82 8 128 14v68Z" fill="url(#dashFill)" />
+              <rect class="dash-light" width="390" height="108" fill="url(#dashLight)" clip-path="url(#dashClip)" />
+              <path class="dash-edge" d="M0 40C46 34 96 29 128 26 150 24 162 12 195 12s45 12 67 14c32 3 82 8 128 14" />
+
+              <!-- 中间的读数：年月一路往回跳 -->
+              <rect class="screen" x="129" y="28" width="132" height="56" rx="10" />
+              <path class="screen-shine" d="M139 29.500h112" />
+              <text class="screen-date" id="warpDate" x="195" y="68"></text>
+
+              <!-- 左边：航速表 -->
+              <circle class="dial" cx="62" cy="76" r="27" />
+              <circle class="dial-ticks" cx="62" cy="76" r="21" />
+              <path class="dial-arc" d="M47.150 90.850A21 21 0 1 1 76.850 90.850" />
+              <line class="gauge-needle" x1="62" y1="76" x2="62" y2="58" />
+              <circle class="dial-hub" cx="62" cy="76" r="2.800" />
+
+              <!-- 右边：倒着走的钟 -->
+              <circle class="dial" cx="328" cy="76" r="27" />
+              <circle class="clock-ticks" cx="328" cy="76" r="22" />
+              <line class="clock-hour" x1="328" y1="76" x2="328" y2="64" />
+              <line class="clock-minute" x1="328" y1="76" x2="328" y2="57" />
+              <circle class="dial-hub" cx="328" cy="76" r="2.800" />
+            </svg>
+            <i class="dash-base"></i>
+          </div>
+        </div>
+
+        <header class="cosmos-head">
+          <p class="cosmos-year" id="cosmosYear"></p>
+          <h2 id="cosmosTitle"></h2>
+          <p class="cosmos-song" id="cosmosSong" hidden></p>
+        </header>
+        <button class="cosmos-back" id="cosmosBack" type="button" data-tap="close">返回</button>
+        <p class="cosmos-tip" id="cosmosTip"></p>
+
+        <div class="viewer" id="viewer" hidden>
+          <article class="viewer-card" id="viewerCard">
+            <div class="viewer-media" id="viewerMedia"></div>
+            <div class="viewer-text">
+              <p class="viewer-index" id="viewerIndex"></p>
+              <h3 id="viewerTitle"></h3>
+              <p class="viewer-words" id="viewerText"></p>
+            </div>
+          </article>
+          <nav class="viewer-nav">
+            <button id="viewerPrev" type="button">上一颗</button>
+            <button id="viewerClose" type="button" data-tap="close">回到星空</button>
+            <button id="viewerNext" type="button">下一颗</button>
+          </nav>
+        </div>
+      </div>
+
+      <div class="intro" id="intro" data-tap="open">
+        <canvas id="introCanvas"></canvas>
+        <p class="intro-to" id="introTo"></p>
+        <p class="intro-hint">轻触开启</p>
+      </div>
+
+      <form class="lock" id="lock" autocomplete="off" novalidate>
+        <canvas class="lock-dust" id="lockDust"></canvas>
+        <svg class="lock-heart" viewBox="0 0 120 112" aria-hidden="true">
+          <path class="lock-heart-line" pathLength="1" d="M60 104C24 78 8 58 8 36 8 20 20 8 35 8c10 0 19 5 25 14 6-9 15-14 25-14 15 0 27 12 27 28 0 22-16 42-52 68z" />
+          <path class="lock-heart-hole" d="M60 40a9 9 0 0 1 5 16.500l3 15.500H52l3-15.500A9 9 0 0 1 60 40z" />
+        </svg>
+        <p class="lock-eyebrow">这里只为一个人打开</p>
+        <div class="lock-form">
+          <input class="lock-input" id="lockInput" type="tel" inputmode="numeric" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="32" placeholder="输入密码" aria-label="密码" />
+          <button class="lock-go" id="lockGo" type="button"><span>打开</span></button>
+        </div>
+        <p class="lock-note" id="lockNote" role="status"></p>
+      </form>
+    </div>
+
+    <!-- 正文是加密的：lock.js 验过密码、解开之后，才由它去加载 index.js -->
+    <script src="./vault.js?v=1795913935"></script>
+    <script src="./lock.js?v=1795913935"></script>
+  </body>
+</html>
