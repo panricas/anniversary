@@ -1,6 +1,7 @@
-// 门锁。照片、视频、歌和所有的字都加密放在 vault/ 里（每个文件 = 12 字节 IV + AES-256-GCM 密文），
+// 门锁。照片、视频和所有的字都加密放在 vault/ 里（每个文件 = 12 字节 IV + AES-256-GCM 密文），
 // 钥匙由密码算出来（PBKDF2-SHA256）。密码对了才解得开正文，解开后把钥匙记在这台手机上，下次不用再输。
-// 正文解开以后才加载 index.js；它要用哪张照片、哪首歌，就拿路径来问 window.VAULT 要地址
+// 正文解开以后才加载 index.js；它要用哪张照片、哪首歌，就拿路径来问 window.VAULT 要地址。
+// 歌不是私人的东西，不加密，放在 tune/ 里：加密的文件得整个取回来才能解，歌那么大，网慢的时候要等很久才出声
 (function () {
   const meta = window.VAULT_META;
   const stamp = (/\?v=\d+/.exec((document.currentScript || {}).src || '') || [''])[0];
@@ -48,9 +49,12 @@
     .then((base) => subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: bytes(meta.salt), iterations: meta.rounds }, base, 256))
     .then((bits) => new Uint8Array(bits));
 
-  // files：原来的路径 → [密文的名字, 类型]。解开的东西只活在这一页里，地址别处打不开
+  // files：原来的路径 → [密文的名字, 类型]，歌是 [名字, 类型, 明文的地址]。解开的东西只活在这一页里，地址别处打不开
   const vault = (key, files) => {
     const urls = new Map();
+    Object.keys(files).forEach((path) => {
+      if (files[path][2]) urls.set(path, `./${files[path][2]}`);
+    });
     const jobs = new Map();
     return {
       // 已经解开的直接给地址，没有就给空串，不等
@@ -266,8 +270,8 @@
     return;
   }
 
-  // 门还没开就把正文和背景音乐的密文拉回来，开门以后少等一会儿
-  [meta.data].concat(meta.warm || []).forEach((name) => pull(name).catch(() => {}));
+  // 门还没开就把正文的密文拉回来，开门以后少等一会儿
+  pull(meta.data).catch(() => {});
 
   // 这台手机开过门：直接用记下的钥匙。钥匙对不上（换过密码）就丢掉，重新问
   const kept = store.get();

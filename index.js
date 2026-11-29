@@ -938,15 +938,14 @@
     bgm.addEventListener('error', () => {
       button.hidden = true;
     });
-    const fail = () => {
+    audio.addEventListener('error', () => {
       src = '';
       queued = false;
       singing = false;
       audio.muted = false;
       label.textContent = '';
       label.hidden = true;
-    };
-    audio.addEventListener('error', fail);
+    });
     button.addEventListener('click', (e) => {
       e.stopPropagation();
       off = !bgm.paused;
@@ -975,41 +974,11 @@
         el.volume = 1;
       }, every));
     };
-    // 歌要整首取回来解开才有地址。还没解开的时候，先在点按里放一小段无声的把播放器叫醒：
-    // 手机只认点按里开始的播放，叫醒过的播放器之后换上真的歌就能自己响
-    const HUSH = (() => {
-      const frames = 2000;
-      const wav = new DataView(new ArrayBuffer(44 + frames));
-      const put = (at, word) => Array.from(word).forEach((ch, i) => wav.setUint8(at + i, ch.charCodeAt(0)));
-      put(0, 'RIFF');
-      wav.setUint32(4, 36 + frames, true);
-      put(8, 'WAVEfmt ');
-      wav.setUint32(16, 16, true);
-      wav.setUint16(20, 1, true);
-      wav.setUint16(22, 1, true);
-      wav.setUint32(24, 8000, true);
-      wav.setUint32(28, 8000, true);
-      wav.setUint16(32, 1, true);
-      wav.setUint16(34, 8, true);
-      put(36, 'data');
-      wav.setUint32(40, frames, true);
-      for (let i = 0; i < frames; i++) wav.setUint8(44 + i, 128);
-      return URL.createObjectURL(new Blob([wav], { type: 'audio/wav' }));
-    })();
     const load = (next) => {
       settle(audio);
       audio.muted = false;
       src = next;
-      const ready = vault.peek(next);
-      audio.src = ready || HUSH;
-      if (ready) return;
-      vault.url(next).then((url) => {
-        if (src !== next) return;
-        audio.src = url;
-        if (queued || (singing && !held)) audio.play().catch(() => {});
-      }, () => {
-        if (src === next) fail();
-      });
+      audio.src = vault.peek(next);
     };
 
     // 背景音乐该响的时候让它响：没被她关掉，人也不在相册里
@@ -1022,26 +991,16 @@
     // 切出去再回来时也可能不让自己接着放，都靠这里补上
     const wake = (e) => {
       if (e && e.target.closest && e.target.closest('#music')) return;
-      if (!tuned && !bgm.src) bgm.src = HUSH;
       resume();
       if (singing && !held && audio.paused) audio.play().catch(() => {});
     };
-    // 背景音乐解开了没有
-    let tuned = false;
     const start = () => {
-      // 背景音乐先解，每一年的歌跟在后面一首首解，进相册的时候多半已经在手上了
-      const songs = (data.timeline || []).map((item) => item.song).filter(Boolean);
-      const warm = () => songs.reduce((chain, song) => chain.then(() => vault.url(song)).catch(() => {}), Promise.resolve());
-      if (!data.music) {
-        warm();
-        return;
-      }
-      vault.url(data.music).then((url) => {
-        tuned = true;
-        bgm.src = url;
-        button.hidden = false;
-        resume();
-      }, () => {}).then(warm);
+      // 歌不加密，拿到的就是能边下边放的地址
+      const tune = data.music && vault.peek(data.music);
+      if (!tune) return;
+      bgm.src = tune;
+      button.hidden = false;
+      resume();
       ['touchend', 'click', 'keydown'].forEach((type) => document.addEventListener(type, wake, true));
       // 微信里可以借它的桥，不用等她碰屏幕
       if (window.WeixinJSBridge) window.WeixinJSBridge.invoke('getNetworkType', {}, () => wake());

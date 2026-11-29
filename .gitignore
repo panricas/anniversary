@@ -1,4 +1,4 @@
-# 明文只放在仓库外面的 anniversary-private/，这里只收加密后的 vault/
+# 明文只放在仓库外面的 anniversary-private/，这里只收加密后的 vault/ 和不加密的歌 tune/
 /data.js
 /photos/
 /music/
