@@ -13,7 +13,7 @@
     <link rel="apple-touch-icon" href="./icon.png" />
     <link rel="icon" type="image/png" href="./icon.png" />
     <title>相爱五周年</title>
-    <link rel="stylesheet" href="./index.css?v=1795956997" />
+    <link rel="stylesheet" href="./index.css?v=1795957887" />
   </head>
   <body>
     <div class="app" id="app">
@@ -112,7 +112,7 @@
         <canvas id="cosmosCanvas"></canvas>
         <div class="cosmos-flash"></div>
 
-        <!-- 驾驶舱：穿越时人坐在飞船里，从座位上往前看——两根窗柱、仪表台、握着操纵杆的手；到达后人从风挡飞出去，飘进星空 -->
+        <!-- 驾驶舱：穿越时人坐在飞船里，从座位上往前看：两根嵌着灯带的窗柱、仪表台；到达后人从风挡飞出去，飘进星空 -->
         <div class="cockpit" id="cockpit">
           <div class="cockpit-glass"></div>
 
@@ -135,9 +135,11 @@
           <!-- 舱本身是一张渲染好的图，贴着屏幕底、宽度铺满，高出屏幕的部分从上面裁掉。上面再叠一张
                「隧道的光打在舱上」的图，推力越大越亮。读数按图里三块屏的位置叠上去（图是 390 × 929 个单位） -->
           <div class="cockpit-shell">
-            <img class="cockpit-body" src="./art/cockpit.webp?v=1795956997" alt="" decoding="async" />
-            <img class="cockpit-lit" src="./art/cockpit-lit.webp?v=1795956997" alt="" decoding="async" />
+            <img class="cockpit-body" src="./art/cockpit.webp?v=1795957887" alt="" decoding="async" />
+            <img class="cockpit-lit" src="./art/cockpit-lit.webp?v=1795957887" alt="" decoding="async" />
             <svg class="cockpit-read" viewBox="0 0 390 929" aria-hidden="true">
+              <!-- 下面的坐标是按旧图（视线点 195,439、焦距 520）量的；现在的图视线点在 195,524、焦距 440，整组换算过去 -->
+              <g transform="translate(195 524) scale(0.8462) translate(-195 -439)">
               <!-- 中屏：年月一路往回跳，下面一条走了多远 -->
               <path class="read-mark" d="M140 664v-6h6M250 664v-6h-6M140 718v6h6M250 718v6h-6" />
               <text class="screen-date" id="warpDate" x="195" y="703"></text>
@@ -157,6 +159,7 @@
               <line class="clock-minute" x1="303" y1="675" x2="303" y2="661.500" />
               <circle class="dial-hub" cx="303" cy="675" r="1.800" />
               <text class="read-num" id="hudBack" x="303" y="707"></text>
+              </g>
             </svg>
           </div>
         </div>
@@ -208,7 +211,7 @@
     </div>
 
     <!-- 正文是加密的：lock.js 验过密码、解开之后，才由它去加载 index.js -->
-    <script src="./vault.js?v=1795956997"></script>
-    <script src="./lock.js?v=1795956997"></script>
+    <script src="./vault.js?v=1795957887"></script>
+    <script src="./lock.js?v=1795957887"></script>
   </body>
 </html>

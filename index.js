@@ -918,7 +918,8 @@
       el.preload = 'auto';
       return el;
     };
-    const bgm = player();
+    // 背景音乐的播放器在密码页就建好了（lock.js），那时就开始取歌，这里接着用
+    const bgm = window.BGM || player();
     const audio = player();
     let src = '';
     // 她自己按 ♪ 把背景音乐停了：之后不再自动接上，等她再按
@@ -998,7 +999,7 @@
       // 歌不加密，拿到的就是能边下边放的地址
       const tune = data.music && vault.peek(data.music);
       if (!tune) return;
-      bgm.src = tune;
+      if (bgm.getAttribute('src') !== tune) bgm.src = tune;
       button.hidden = false;
       resume();
       ['touchend', 'click', 'keydown'].forEach((type) => document.addEventListener(type, wake, true));
@@ -1019,6 +1020,12 @@
 
     return {
       play: start,
+      // 翻到某一年那一页就先把它的歌取起来，等点进相册时已经攒了一段
+      prime(song) {
+        if (!song || song === src || queued || singing) return;
+        load(song);
+        audio.load();
+      },
       // 进相册的那一下点按里调用：背景音乐收声停住。这一年有歌的话，手机只准在点按里开始播放，
       // 而到站是几秒以后的事，所以先静音放起来，到站时拨回开头、打开声音
       cue(song, name) {
@@ -2534,8 +2541,8 @@
       canvas.height = h * dpr;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       if (deep) deep.resize();
-      // 舱的图贴着底、宽度铺满（四周各多出 4px），图里视线正对的点离图底 490/390 个宽度：隧道尽头就对在那儿
-      gazeY = Math.max(h * 0.12, h + 4 - (w + 8) * 490 / 390);
+      // 舱的图贴着底、宽度铺满（四周各多出 4px），图里视线正对的点离图底 405/390 个宽度：隧道尽头就对在那儿
+      gazeY = Math.max(h * 0.12, h + 4 - (w + 8) * 405 / 390);
       root.style.setProperty('--aim', `${gazeY.toFixed(1)}px`);
     };
 
@@ -3588,6 +3595,7 @@
         body.appendChild(button);
       }
       page.appendChild(body);
+      if (item.song && album.length) page.addEventListener('enter', () => music.prime(item.song));
 
       if (item.photo) {
         const img = new Image();

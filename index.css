@@ -56,13 +56,16 @@ button {
   cursor: pointer;
 }
 
-/* 整个页面固定为一个手机屏幕大小的舞台，电脑上打开时居中显示 */
+/* 整个页面固定为一个手机屏幕大小的舞台，电脑上打开时居中显示。
+   四边钉在窗口上而不是按 100vh 算高：微信和「添加到主屏幕」里 vh 有时算得比实际矮，底下会空出一条 */
 .app {
-  position: relative;
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   width: 100%;
   max-width: 480px;
-  height: 100vh;
-  height: 100dvh;
   margin: 0 auto;
   overflow: hidden;
   background: var(--bg);
@@ -1549,14 +1552,14 @@ button {
   color: rgba(238, 243, 255, 0.4);
 }
 
-/* 舱：图是 390 × 929 个单位，视线正对的点在 (195, 439)。贴着底、宽度铺满，手机没那么长，上面一截裁掉 */
+/* 舱：图是 390 × 929 个单位，视线正对的点在 (195, 524)。贴着底、宽度铺满，手机没那么长，上面一截裁掉 */
 .cockpit-shell {
   position: absolute;
   left: 0;
   right: 0;
   bottom: 0;
   aspect-ratio: 390 / 929;
-  transform-origin: 50% 47.25%;
+  transform-origin: 50% 56.4%;
 }
 
 .cockpit-shell img,

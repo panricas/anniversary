@@ -272,6 +272,17 @@
 
   // 门还没开就把正文的密文拉回来，开门以后少等一会儿
   pull(meta.data).catch(() => {});
+  // 背景音乐也不等开门：播放器现在就建好开始取歌，开门后 index.js 接着用它。出声仍然要等她碰一下屏幕
+  if (meta.bgm) {
+    try {
+      const tune = new Audio();
+      tune.loop = true;
+      tune.preload = 'auto';
+      tune.src = `./${meta.bgm}`;
+      tune.load();
+      window.BGM = tune;
+    } catch (err) {}
+  }
 
   // 这台手机开过门：直接用记下的钥匙。钥匙对不上（换过密码）就丢掉，重新问
   const kept = store.get();
