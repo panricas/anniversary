@@ -570,7 +570,36 @@
     const canvas = $('fx');
     const ctx = canvas.getContext('2d');
     const HEART_COLORS = ['#e0695c', '#e0695c', '#ef8a7e', '#f3a0a8', '#f6b6a8'];
-    const SHELLS = ['peony', 'peony', 'peony', 'crackle', 'willow'];
+    // 牡丹（圆球）、爆裂、垂柳是散开的；爱心、五角星、带环的星球、数字 5 是摆出造型的
+    const SHELLS = ['peony', 'peony', 'peony', 'crackle', 'willow', 'heart', 'heart', 'star', 'ring', 'five'];
+    // 造型烟花的轮廓：一条折线，坐标大致落在 -1..1 里，y 朝下。火星按轮廓上的位置定方向和速度，飞开后就是这个形状
+    const arc = (cx, cy, rx, ry, from, to, steps) => Array.from({ length: steps + 1 }, (_, i) => {
+      const a = (from + (to - from) * i / steps) * Math.PI / 180;
+      return [cx + rx * Math.cos(a), cy + ry * Math.sin(a)];
+    });
+    const OUTLINES = {
+      star: arc(0, 0, 1, 1, -90, 270, 10).map(([px, py], i) => (i % 2 ? [px * 0.42, py * 0.42] : [px, py])),
+      ring: arc(0, 0, 1, 0.3, 0, 360, 40),
+      // 5：上面一横，左边一竖，下面一个向右鼓的弯
+      five: [[0.56, -1], [-0.42, -1], [-0.55, -0.07]].concat(arc(-0.05, 0.35, 0.65, 0.65, -140, 150, 24))
+    };
+    // 沿折线按长度均匀取 n 个点，每个点在自己那一小段里随机挪一点，不排成等距的珠子
+    const along = (line, n) => {
+      const ends = [];
+      let total = 0;
+      for (let i = 1; i < line.length; i++) {
+        total += Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]);
+        ends.push(total);
+      }
+      return Array.from({ length: n }, (_, k) => {
+        const at = (k + Math.random()) / n * total;
+        let i = 0;
+        while (i < ends.length - 1 && ends[i] < at) i++;
+        const from = i ? ends[i - 1] : 0;
+        const t = (at - from) / (ends[i] - from);
+        return [line[i][0] + (line[i + 1][0] - line[i][0]) * t, line[i][1] + (line[i + 1][1] - line[i][1]) * t];
+      });
+    };
     // 烟花的时间流速：升空、炸开、熄灭一起放慢，炸出来的大小和形状不变
     const PACE = 0.7;
     let w = 0;
@@ -578,6 +607,7 @@
     let last = 0;
     let dust = [];
     let rockets = [];
+    let lastShell = '';
     let stars = [];
     let embers = [];
     let flashes = [];
@@ -667,6 +697,37 @@
         return;
       }
 
+      if (OUTLINES[kind]) {
+        // 5 要正着才认得出，星星略歪一点，星球的环随便斜
+        const turn = kind === 'five' ? rand(-0.06, 0.06) : kind === 'star' ? rand(-0.3, 0.3) : rand(-0.75, 0.75);
+        const cos = Math.cos(turn);
+        const sin = Math.sin(turn);
+        const reach = kind === 'five' ? 4.5 : kind === 'ring' ? 6.2 : 5.6;
+        for (const [px, py] of along(OUTLINES[kind], kind === 'ring' ? 96 : 120)) {
+          const speed = reach * rand(0.965, 1.035);
+          addStar(x, y, (px * cos - py * sin) * speed, (px * sin + py * cos) * speed, hue + rand(-8, 8), {
+            gravity: 0.02,
+            decay: rand(0.009, 0.013),
+            size: rand(1.2, 2)
+          });
+        }
+        if (kind === 'five') return;
+        // 星星中间一小团芯；星球中间是一个换了颜色的实心球
+        const ball = kind === 'ring';
+        const coreHue = hue + rand(140, 200);
+        for (let i = 0; i < (ball ? 60 : 22); i++) {
+          const angle = rand(0, Math.PI * 2);
+          const z = rand(-1, 1);
+          const speed = ball ? 2.5 * Math.sqrt(1 - z * z) * rand(0.9, 1.08) : rand(0.5, 1.6);
+          addStar(x, y, Math.cos(angle) * speed, Math.sin(angle) * speed, coreHue + rand(-10, 10), {
+            gravity: 0.02,
+            decay: rand(0.01, 0.015),
+            size: rand(0.9, 1.5)
+          });
+        }
+        return;
+      }
+
       const willow = kind === 'willow';
       const power = willow ? rand(3, 3.9) : rand(4.8, 7);
       const count = willow ? 64 : 84;
@@ -708,12 +769,17 @@
     // 从底部升起一枚烟花，到 (x, y) 炸开
     const firework = (x, y, heart) => {
       if (reduceMotion) return;
+      // 造型的不连着放两枚一样的
+      let kind = heart ? 'heart' : pick(SHELLS);
+      if (!heart && kind === lastShell && kind !== 'peony') kind = pick(SHELLS);
+      if (!heart) lastShell = kind;
       rockets.push({
         x,
         y: h + 10,
         ty: y,
-        hue: heart ? 350 : rand(0, 360),
-        kind: heart ? 'heart' : pick(SHELLS),
+        // 爱心只用红和粉，5 用金色，其余随便
+        hue: heart ? 350 : kind === 'heart' ? rand(335, 362) : kind === 'five' ? rand(38, 48) : rand(0, 360),
+        kind,
         phase: rand(0, Math.PI * 2)
       });
     };
