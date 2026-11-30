@@ -3196,7 +3196,8 @@
           const img = new Image();
           img.onload = () => {
             node.thumb = makeThumb(img);
-            if (!video) node.ratio = img.naturalWidth / img.naturalHeight;
+            // 视频的封面是从片子里截的一帧，长宽和片子一样
+            node.ratio = img.naturalWidth / img.naturalHeight;
           };
           img.onerror = () => { if (!video) node.missing = true; };
           show(img, cover);
@@ -3262,6 +3263,8 @@
         video.playsInline = true;
         video.setAttribute('webkit-playsinline', '');
         video.preload = 'metadata';
+        // 片子到之前先按封面的长宽占好位置，到了不会跳一下
+        if (node.ratio) video.style.aspectRatio = node.ratio;
         if (photo.poster) vault.url(photo.poster).then((url) => { video.poster = url; }, () => {});
         video.onerror = empty;
         // 已经取回来的趁这一下点按直接播；还在路上的先说一声，到了再播
