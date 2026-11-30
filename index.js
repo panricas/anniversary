@@ -1464,6 +1464,8 @@
     let streaks = [];
     let rings = [];
     let ringClock = 0;
+    let ringCount = 0;
+    let sweeps = [];
     let clouds = [];
     let flybys = [];
     let passed = 0;
@@ -2739,37 +2741,51 @@
       };
     })();
 
-    // 窗外的光透过玻璃照进舱里。舱的形状存在一张图里（2 × 2 四格：每个像素朝哪边；离眼睛多远、多糙；
-    // 本身什么颜色；左前、右前、左后、右后四个方向来的光照不照得到），每帧拿几盏会动的灯现算一遍，
-    // 叠在舱的图上面。拿不到 WebGL、图没到，就没有这一层，舱还是原来那两张图
+    // 窗外的光透过玻璃照进舱里。舱的形状存在两张图里：一张 2 × 2 四格（每个像素朝哪边；是不是窗框、多糙、
+    // 反光的方向上是不是窗；本身多亮、窗玻璃上哪儿脏；缝里多暗、看得到多少窗、隧道尽头照不照得到），
+    // 一张是每个像素离眼睛多远（这张不能有损压，差一点影子的边就成了一格一格的）。
+    // 每帧把隧道那张画布缩小了当「窗外此刻的样子」传进来，现算三样：光滑的表面上映出窗外的光迹；
+    // 隧道尽头和整片窗给舱里打的底光；贴着窗掠过去的星云照进来的那一片光，窗柱、台沿的影子跟着它扫过去。
+    // 窗框朝人的那一面背着光，一直是黑的。拿不到 WebGL2、图没到，就没有这一层，退回那张不会动的受光图
     const glow = (() => {
       const view = $('cockpitGlow');
-      const LAMPS = 6;
+      const still = cockpit.querySelector('.cockpit-lit');
+      const fallBack = () => {
+        if (!still.getAttribute('src')) still.src = still.dataset.src;
+        return null;
+      };
+      const LAMPS = 3;
       let gl = null;
       try {
-        gl = view.getContext('webgl', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false });
+        gl = view.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false });
       } catch (err) {}
-      if (!gl || gl.getParameter(gl.MAX_TEXTURE_SIZE) < 4096) return null;
+      if (!gl || gl.getParameter(gl.MAX_TEXTURE_SIZE) < 4096) return fallBack();
 
       const program = gl.createProgram();
-      [[gl.VERTEX_SHADER, `
-        attribute vec2 aCorner;
-        varying vec2 vUv;
+      [[gl.VERTEX_SHADER, `#version 300 es
+        in vec2 aCorner;
+        out vec2 vUv;
         void main() {
           vUv = vec2(aCorner.x * 0.5 + 0.5, 0.5 - aCorner.y * 0.5);
           gl_Position = vec4(aCorner, 0.0, 1.0);
-        }`], [gl.FRAGMENT_SHADER, `
+        }`], [gl.FRAGMENT_SHADER, `#version 300 es
         precision highp float;
         uniform sampler2D uForm;
+        uniform sampler2D uSky;
+        uniform sampler2D uFar;
         uniform vec2 uEdge;
+        uniform vec4 uWindow;
+        uniform vec2 uCore;
         uniform vec4 uLamp[${LAMPS}];
         uniform vec3 uGlow[${LAMPS}];
-        varying vec2 vUv;
-        const vec3 FL = vec3(-0.5923, 0.5923, 0.5463);
-        const vec3 BL = vec3(-0.5433, 0.5927, -0.5947);
-        // 右边那根窗柱：从 POST 起，顺着 LEAN 朝上朝后伸出去（左边那根是它的镜像）
-        const vec3 POST = vec3(0.35, -0.47, 1.52);
+        uniform vec4 uSweep[2];
+        in vec2 vUv;
+        out vec4 frag;
+        // 右边那根窗柱：从 POST 起，顺着 LEAN 朝上朝后伸出去（左边那根是它的镜像）。风挡的下沿、
+        // 台沿、窗台的位置都和出图时用的是同一套数
+        const vec3 POST = vec3(0.35, -0.335, 1.18);
         const vec3 LEAN = vec3(0.0106, 0.7071, -0.7071);
+        const vec3 FLIP = vec3(-1.0, 1.0, 1.0);
         // 从 p 走到灯的这一路上，离窗柱最近有多近。离 p 太近的那一小段不算（窗柱不挡它自己）
         float gap(vec3 p, vec3 e, vec3 a, vec3 d) {
           vec3 r = p - a;
@@ -2781,48 +2797,99 @@
           t = clamp(dot(d * s - r, e) / ee, from, 1.0);
           return length(r + e * t - d * s);
         }
+        float lip(float x) {
+          return -0.318 + 0.02 * exp(-x * x / 0.018225) - 0.075 * smoothstep(0.13, 0.27, abs(x));
+        }
+        float sill(float z) {
+          return mix(POST.y - 0.005, -0.307, clamp((POST.z - z) / (POST.z - 0.2), 0.0, 1.0));
+        }
+        // 仪表台顶面的高度：从靠人的沿口往窗根那边低下去
+        float deck(float x, float z) {
+          return mix(lip(x), POST.y - 0.008, clamp((z - 0.93) / (POST.z - 0.93), 0.0, 1.0));
+        }
+        // 灯在 p + e：它的光到不到得了 p。光只能从窗里进来：窗柱、风挡下沿以下的机头、仪表台、
+        // 两边的窗台都挡光。每一样只对「在它后面」的点算，交界处是渐变的，硬切会出锯齿
+        float reach(vec3 p, vec3 e) {
+          float lit = smoothstep(0.034, 0.072, min(gap(p, e, POST, LEAN), gap(p, e, POST * FLIP, LEAN * FLIP)));
+          vec3 lamp = p + e;
+          float ahead = max(e.z, 0.001);
+          float t = (POST.z - p.z) / ahead;
+          lit *= mix(1.0, smoothstep(0.0, 0.05, p.y + e.y * t - POST.y - 0.02), smoothstep(POST.z - 0.01, POST.z - 0.06, p.z) * smoothstep(POST.z, POST.z + 0.1, lamp.z));
+          float z = max(0.92, p.z + 0.02);
+          t = (z - p.z) / ahead;
+          lit *= mix(1.0, smoothstep(-0.004, 0.03, p.y + e.y * t - deck(p.x + e.x * t, z)), smoothstep(0.012, 0.045, deck(p.x, p.z) - p.y) * smoothstep(0.92, 1.0, lamp.z));
+          t = (sign(lamp.x) * 0.38 - p.x) / (abs(e.x) < 0.001 ? 0.001 : e.x);
+          lit *= mix(1.0, smoothstep(0.0, 0.05, p.y + e.y * t - sill(p.z + e.z * t) - 0.027), smoothstep(0.375, 0.33, abs(p.x)) * smoothstep(0.4, 0.5, abs(lamp.x)));
+          return lit;
+        }
         vec3 pick(vec2 cell) {
-          return texture2D(uForm, (clamp(vUv, uEdge, 1.0 - uEdge) + cell) * 0.5).rgb;
+          return texture(uForm, (clamp(vUv, uEdge, 1.0 - uEdge) + cell) * 0.5).rgb;
+        }
+        // 窗外的光：at 是图上的位置（390 × 929 个单位），soft 越大取得越糊。画布上的颜色压过，往回提一提
+        vec3 sky(vec2 at, float soft) {
+          vec3 c = textureLod(uSky, uWindow.xy + at * uWindow.zw, soft).rgb;
+          return c * (c + 0.12);
+        }
+        // 朝 d 这个方向看出去是窗外的哪儿。图上视线正对 (195, 524)，焦距 440
+        vec3 skyAlong(vec3 d, float soft) {
+          vec2 q = d.xy / max(d.z, 0.14) * 440.0;
+          return sky(vec2(195.0 + q.x, 524.0 - q.y), soft);
+        }
+        // 一束光照在一个点上：漫反射加一个高光
+        vec3 shine(vec3 n, vec3 v, vec3 l, float albedo, float a2) {
+          float nl = max(dot(n, l), 0.0);
+          vec3 h = normalize(l + v);
+          float nh = max(dot(n, h), 0.0);
+          float dd = nh * nh * (a2 - 1.0) + 1.0;
+          float fres = 0.045 + 0.955 * pow(1.0 - max(dot(h, v), 0.0), 5.0);
+          float spec = a2 / (3.14159 * dd * dd) * fres / (4.0 * max(dot(n, v), 0.12) * max(nl, 0.12) + 0.04);
+          return vec3(albedo * 0.318 * vec3(0.9, 1.0, 1.2) + spec) * nl;
         }
         void main() {
           vec3 far = pick(vec2(1.0, 0.0));
-          vec4 open = vec4(pick(vec2(1.0, 1.0)), far.b);
-          if (dot(open, vec4(1.0)) < 0.006) {
-            gl_FragColor = vec4(0.0);
-            return;
-          }
-          vec3 n = normalize(pick(vec2(0.0)) * 2.0 - 1.0);
-          vec3 alb = pick(vec2(0.0, 1.0));
-          alb *= alb;
-          // 图是 390 × 929 个单位，视线正对 (195, 524)，焦距 440：和出图时用的是同一套
-          vec3 rd = normalize(vec3((vUv.x * 390.0 - 195.0) / 440.0, (524.0 - vUv.y * 929.0) / 440.0, 1.0));
-          vec3 p = rd * far.r * 2.5;
-          float rough = max(far.g, 0.1);
-          float a2 = rough * rough * rough * rough;
-          float nv = max(dot(n, -rd), 0.0);
+          vec3 open = pick(vec2(1.0));
+          vec3 own = pick(vec2(0.0, 1.0));
+          vec2 at = vUv * vec2(390.0, 929.0);
           vec3 col = vec3(0.0);
-          for (int i = 0; i < ${LAMPS}; i++) {
-            vec3 d = uLamp[i].xyz - p;
-            float d2 = dot(d, d);
-            vec3 l = d * inversesqrt(d2);
-            float nl = dot(n, l);
-            if (nl <= 0.0) continue;
-            // 灯在哪个方向，就按那个方向的「照不照得到」算影子；从脚下来的光进不来
-            vec4 w = max(vec4(dot(l, FL), dot(l, FL * vec3(-1.0, 1.0, 1.0)), dot(l, BL), dot(l, BL * vec3(-1.0, 1.0, 1.0))), 0.0);
-            w *= w * w;
-            float lit = dot(open, w) / max(dot(w, vec4(1.0)), 0.02) * smoothstep(-0.3, 0.05, l.y);
-            // 窗柱的影子单算：它跟着灯走，是一道扫过台面的暗条
-            lit *= 0.25 + 0.75 * smoothstep(0.03, 0.085, min(gap(p, d, POST, LEAN), gap(p, d, POST * vec3(-1.0, 1.0, 1.0), LEAN * vec3(-1.0, 1.0, 1.0))));
-            vec3 h = normalize(l - rd);
-            float nh = max(dot(n, h), 0.0);
-            float dd = nh * nh * (a2 - 1.0) + 1.0;
-            float fres = 0.045 + 0.955 * pow(1.0 - max(dot(h, -rd), 0.0), 5.0);
-            float spec = a2 / (3.14159 * dd * dd) * fres / (4.0 * max(nv, 0.12) * max(nl, 0.12) + 0.04);
-            col += (alb * 0.318 + spec) * uGlow[i] * (nl * lit / (d2 + uLamp[i].w));
+          // 玻璃：上面的灰和水渍被窗外的光打亮，强光后面是一层薄雾
+          if (own.g > 0.004) col += own.g * (sky(at, 2.0) * 0.5 + sky(at, 4.5) * 0.7);
+          if (open.r > 0.004) {
+            vec3 n = normalize(pick(vec2(0.0)) * 2.0 - 1.0);
+            float albedo = own.r * own.r;
+            vec3 rd = normalize(vec3((at.x - 195.0) / 440.0, (524.0 - at.y) / 440.0, 1.0));
+            vec3 p = rd * texture(uFar, vUv).r;
+            float rough = max(far.g, 0.1);
+            float a2 = rough * rough * rough * rough;
+            float nv = max(dot(n, -rd), 0.0);
+            // 光滑的表面上映出窗外：朝哪儿反光就取窗外哪儿的光，越糙映得越糊
+            vec3 r = reflect(rd, n);
+            float fres = 0.045 + 0.955 * pow(1.0 - nv, 5.0) * (1.0 - rough) * (1.0 - rough);
+            vec3 cabin = skyAlong(r, 0.4 + rough * 5.0) * (fres * far.b * smoothstep(-0.1, 0.25, r.z) * 5.0);
+            // 整片窗给的底光
+            cabin += albedo * vec3(0.9, 1.0, 1.2) * open.g * (sky(vec2(195.0, 330.0), 7.0) + sky(vec2(195.0, 520.0), 6.0)) * 9.0;
+            // 隧道尽头那一团亮
+            vec3 ahead = vec3((uCore.x - 195.0) / 440.0, (524.0 - uCore.y) / 440.0, 1.0) * 7.0 - p;
+            cabin += shine(n, -rd, normalize(ahead), albedo, a2) * sky(uCore, 4.5) * (open.b * 34.0);
+            // 贴着窗掠过去的星云
+            for (int i = 0; i < ${LAMPS}; i++) {
+              vec3 e = uLamp[i].xyz - p;
+              float d2 = dot(e, e);
+              vec3 l = e * inversesqrt(d2);
+              if (dot(n, l) <= 0.0 || uGlow[i].r + uGlow[i].g + uGlow[i].b <= 0.0) continue;
+              cabin += shine(n, -rd, l, albedo, a2) * uGlow[i] * (reach(p, e) * open.r / (d2 + uLamp[i].w));
+            }
+            // 套过飞船的光环：光从头顶和两边的窗照下来，在它经过的那一截舱里落成一道光带，跟着它往身后扫
+            for (int i = 0; i < 2; i++) {
+              float dz = uSweep[i].w - p.z;
+              vec3 l = normalize(vec3(-p.x * 1.4, 1.0, dz * 1.5));
+              cabin += shine(n, -rd, l, albedo, a2) * uSweep[i].rgb * (open.g * exp(-dz * dz / 0.08));
+            }
+            // 窗框是背着光的一道黑影：照上去的光只留一小半，够在棱上勾出一条亮边就行
+            col += cabin * (1.0 - 0.6 * far.r);
           }
-          col = pow(1.0 - exp(-col * 2.0), vec3(0.68));
-          // 透明度给 0：颜色是直接加到底下的舱上去的（光只会让东西更亮），不会把亮着的按键盖灰
-          gl_FragColor = vec4(col, 0.0);
+          col = pow(1.0 - exp(-col * 2.0), vec3(0.72));
+          // 透明度给 0：颜色是直接加到底下的画面上去的（光只会让东西更亮），不会把亮着的按键盖灰
+          frag = vec4(col, 0.0);
         }`]].forEach(([type, source]) => {
         const shader = gl.createShader(type);
         gl.shaderSource(shader, source);
@@ -2831,34 +2898,100 @@
       });
       gl.bindAttribLocation(program, 0, 'aCorner');
       gl.linkProgram(program);
-      if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return null;
+      if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return fallBack();
       gl.useProgram(program);
       gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
       gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
       gl.enableVertexAttribArray(0);
       gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
       gl.clearColor(0, 0, 0, 0);
-      const at = { lamp: gl.getUniformLocation(program, 'uLamp'), glow: gl.getUniformLocation(program, 'uGlow'), edge: gl.getUniformLocation(program, 'uEdge') };
+      const at = {};
+      ['uLamp', 'uGlow', 'uSweep', 'uEdge', 'uWindow', 'uCore', 'uForm', 'uSky', 'uFar'].forEach((name) => {
+        at[name] = gl.getUniformLocation(program, name);
+      });
+      gl.uniform1i(at.uForm, 0);
+      gl.uniform1i(at.uSky, 1);
+      gl.uniform1i(at.uFar, 2);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+      gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
       const lamp = new Float32Array(LAMPS * 4);
       const shine = new Float32Array(LAMPS * 3);
-      let ready = false;
+      const band = new Float32Array(8);
+      let ready = 0;
       let lit = false;
+      // 两张图都到了才开始算；哪张出了岔子都退回那张不会动的受光图
+      const loaded = () => {
+        if (gl.getError()) {
+          ready = -9;
+          fallBack();
+        } else {
+          ready += 1;
+        }
+      };
+
+      const outside = gl.createTexture();
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, outside);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
 
       const sheet = new Image();
       sheet.onload = () => {
+        gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
-        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-        gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, sheet);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
         // 四格之间没有留缝，取样时往里收半个像素，别串到隔壁那格去
-        gl.uniform2f(at.edge, 1 / sheet.naturalWidth, 1 / sheet.naturalHeight);
-        ready = !gl.getError();
+        gl.uniform2f(at.uEdge, 1 / sheet.naturalWidth, 1 / sheet.naturalHeight);
+        loaded();
       };
+      sheet.onerror = fallBack;
       sheet.src = view.dataset.form;
+
+      // 远近那张：每个像素两个通道拼成一个数（4096 档，满档是 1.6 米），换算成米存进一张浮点贴图
+      const depth = new Image();
+      depth.onload = () => {
+        const wide = depth.naturalWidth;
+        const tall = depth.naturalHeight;
+        const board = document.createElement('canvas');
+        board.width = wide;
+        board.height = tall;
+        const g = board.getContext('2d', { willReadFrequently: true });
+        g.drawImage(depth, 0, 0);
+        const raw = g.getImageData(0, 0, wide, tall).data;
+        const metres = new Float32Array(wide * tall);
+        for (let i = 0; i < metres.length; i++) metres[i] = (raw[i * 4] * 256 + raw[i * 4 + 1]) * (1.6 / 4095);
+        // 窗的那部分没有远近（是 0）。舱的边上取样会掺进旁边的 0，所以把边上的远近往外抹两圈
+        for (let round = 0; round < 2; round++) {
+          const from = metres.slice();
+          for (let y = 0; y < tall; y++) {
+            for (let x = 0; x < wide; x++) {
+              const i = y * wide + x;
+              if (from[i] > 0) continue;
+              metres[i] = Math.max(
+                x > 0 ? from[i - 1] : 0, x < wide - 1 ? from[i + 1] : 0,
+                y > 0 ? from[i - wide] : 0, y < tall - 1 ? from[i + wide] : 0
+              );
+            }
+          }
+        }
+        gl.activeTexture(gl.TEXTURE2);
+        gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.R16F, wide, tall, 0, gl.RED, gl.FLOAT, metres);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        board.width = board.height = 0;
+        loaded();
+      };
+      depth.onerror = fallBack;
+      depth.src = view.dataset.depth;
 
       const clear = () => {
         if (!lit) return;
@@ -2876,32 +3009,42 @@
           clear();
         },
         clear,
+        // outside：缩小了的隧道画面（铺满整个屏幕的那张）；(x, y) 是隧道尽头在屏幕上的位置；
         // lamps：[x, y, z, 软硬, 红, 绿, 蓝] 一盏一行，位置是舱里的米（x 向右、y 向上、z 向前，眼睛在原点），
-        // 颜色已经乘上了亮度；多出来的不要，不够的补黑
-        draw(lamps) {
-          if (!ready) return;
+        // 颜色已经乘上了亮度；多出来的不要，不够的补黑；sweeps：[红, 绿, 蓝, z] 最多两道，正扫过舱里的光带
+        draw(scene, x, y, lamps, sweeps) {
+          if (ready < 2) return;
+          gl.activeTexture(gl.TEXTURE1);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, scene);
+          gl.generateMipmap(gl.TEXTURE_2D);
+          // 舱的图一个单位是 unit 个 CSS 像素，左边多出去 4px，底边比屏幕低 4px
+          const unit = (w + 8) / 390;
+          const top = h + 4 - 929 * unit;
+          gl.uniform4f(at.uWindow, -4 / w, top / h, unit / w, unit / h);
+          gl.uniform2f(at.uCore, (x + 4) / unit, (y - top) / unit);
           for (let i = 0; i < LAMPS; i++) {
             const from = lamps[i];
             lamp.set(from ? from.slice(0, 4) : [0, 9, 0, 1], i * 4);
             shine.set(from ? from.slice(4) : [0, 0, 0], i * 3);
           }
-          gl.uniform4fv(at.lamp, lamp);
-          gl.uniform3fv(at.glow, shine);
+          gl.uniform4fv(at.uLamp, lamp);
+          gl.uniform3fv(at.uGlow, shine);
+          band.fill(0);
+          sweeps.forEach((sweep, i) => band.set(sweep, i * 4));
+          gl.uniform4fv(at.uSweep, band);
           gl.drawArrays(gl.TRIANGLES, 0, 3);
           lit = true;
         }
       };
     })();
 
-    // 窗外的亮光晕到窗框和台面上，再拉出一道道照进舱里的光柱。把隧道那张画布一路缩小、
-    // 抠掉被舱挡住的部分，糊开、朝外拉长，放大了盖在舱上面
+    // 把隧道那张画布一路缩小：四分之一大的那张交给上面当「窗外此刻的样子」；再缩一半、抠掉被舱挡住的部分、
+    // 糊开了放大盖在舱上，是强光在眼睛里晕开的那一点（很淡，只够让窗框的边不那么硬）
     const bloom = (() => {
       const view = $('cockpitBloom');
       const out = view.getContext('2d');
       const body = cockpit.querySelector('.cockpit-body');
-      const RAYS = 12;
       const steps = [0, 1, 2].map(() => document.createElement('canvas'));
-      const beam = document.createElement('canvas');
       let lit = false;
       const clear = () => {
         if (!lit) return;
@@ -2909,55 +3052,39 @@
         out.clearRect(0, 0, view.width, view.height);
       };
       return {
+        // 四分之一大的隧道画面，底是黑的
+        scene: steps[1],
         resize() {
-          steps.concat(view, beam).forEach((step, i) => {
+          steps.concat(view).forEach((step, i) => {
             step.width = Math.ceil(canvas.width / (2 << Math.min(i, 2)));
             step.height = Math.ceil(canvas.height / (2 << Math.min(i, 2)));
           });
           lit = false;
         },
         clear,
-        // (x, y) 是隧道尽头在屏幕上的位置，power 是光柱有多亮（0–1）
-        draw(x, y, power) {
+        draw() {
           let from = canvas;
           for (const step of steps) {
             const g = step.getContext('2d');
-            g.clearRect(0, 0, step.width, step.height);
+            g.fillStyle = '#000';
+            g.fillRect(0, 0, step.width, step.height);
             g.drawImage(from, 0, 0, step.width, step.height);
-            if (from === canvas && body.complete && body.naturalWidth) {
-              // 被舱挡住的那部分隧道不算：光只从窗里漏进来
-              const k = step.width / w;
-              g.globalCompositeOperation = 'destination-out';
-              g.drawImage(body, -4 * k, (h + 4 - (w + 8) * 929 / 390) * k, (w + 8) * k, (w + 8) * 929 / 390 * k);
-              g.globalCompositeOperation = 'source-over';
-            }
             from = step;
           }
+          if (body.complete && body.naturalWidth) {
+            // 被舱挡住的那部分隧道不算：光只从窗里漏出来
+            const k = from.width / w;
+            const g = from.getContext('2d');
+            g.globalCompositeOperation = 'destination-out';
+            g.drawImage(body, -4 * k, (h + 4 - (w + 8) * 929 / 390) * k, (w + 8) * k, (w + 8) * 929 / 390 * k);
+            g.globalCompositeOperation = 'source-over';
+          }
           out.globalCompositeOperation = 'source-over';
+          out.globalAlpha = 1;
           out.clearRect(0, 0, view.width, view.height);
           out.globalCompositeOperation = 'lighter';
           out.globalAlpha = 1 / 9;
           for (let i = 0; i < 9; i++) out.drawImage(from, ((i % 3) - 1) * 1.3, (Math.floor(i / 3) - 1) * 1.3);
-          // 光柱：舱里的空气被窗外的光照亮，看上去是一道道从隧道尽头朝外射的光，窗柱和台沿挡住的地方是暗的。
-          // 做法是把「窗里看得到的光」以隧道尽头为中心一圈圈放大了叠上去
-          const k = view.width / w;
-          const g = beam.getContext('2d');
-          g.globalCompositeOperation = 'source-over';
-          g.clearRect(0, 0, beam.width, beam.height);
-          g.globalCompositeOperation = 'lighter';
-          for (let i = 1; i <= RAYS; i++) {
-            const scale = 1 + i * 0.045;
-            g.globalAlpha = power * 0.3 * Math.pow(0.86, i);
-            g.drawImage(from, x * k * (1 - scale), y * k * (1 - scale), beam.width * scale, beam.height * scale);
-          }
-          g.globalAlpha = 1;
-          if (body.complete && body.naturalWidth) {
-            // 光柱只留舱里的那一段：窗外本来就亮，再盖一层只会把隧道糊成一团白
-            g.globalCompositeOperation = 'destination-in';
-            g.drawImage(body, -4 * k, (h + 4 - (w + 8) * 929 / 390) * k, (w + 8) * k, (w + 8) * 929 / 390 * k);
-          }
-          out.globalAlpha = 1;
-          out.drawImage(beam, 0, 0);
           lit = true;
         }
       };
@@ -3155,45 +3282,40 @@
     // 穿越的快慢：坐稳、点火停一拍，中间加速再减速，到站后再缓一拍。画面和手上的震动都跟着它走
     const surgeAt = (p) => Math.pow(Math.sin(Math.PI * Math.min(1, Math.max(0, (p - 0.16) / 0.74))), 1.4);
 
-    // 照进舱里的灯。两盏是隧道尽头的光：左前、右前各一盏，跟着推力亮起来，位置慢慢晃、亮度一直在抖；
-    // 两盏是贴着舱顶掠过去的光带：一左一右，从窗前一路扫到身后，一道接一道（像夜里开车过隧道，
-    // 顶灯一盏盏从挡风玻璃上扫过去），每一道颜色不一样；剩下两盏跟着离得最近的星云走：
-    // 它从哪边擦过去，哪边就被它的颜色照亮
+    // 照进舱里的灯：迎面扑来的那几团星云。画面上它在哪个方向，灯就在哪个方向；它擦着窗飞到头顶、
+    // 飞到身后，光也跟着从台面一路扫到脚边（像夜里开车，路灯一盏盏从挡风玻璃上扫过去）
     const CLOUD_GONE = -0.3;
-    const FILL = 12;
-    const PASS = 26;
-    const SWEEP = 20;
-    const SWEEP_HUES = [212, 188, 262, 200, 286, 224];
-    const flicker = (now, seed) => 0.62 + 0.2 * Math.sin(now / 47 + seed) + 0.12 * Math.sin(now / 21.3 + seed * 2.7) + 0.06 * Math.sin(now / 9.1 + seed * 5.3);
-    const lampsAt = (now, surge) => {
-      const power = Math.pow(surge, 1.2);
-      const fill = (x, y, z, soft, r, g, b, gain, seed) => {
-        const k = FILL * gain * power * flicker(now, seed);
-        return [x, y, z, soft, r * k, g * k, b * k];
-      };
-      const lamps = [
-        fill(-0.8 + 0.3 * Math.sin(now / 700), 0.6 + 0.2 * Math.cos(now / 530), 2, 0.2, 0.08, 0.22, 1, 1, 1.3),
-        fill(0.8 + 0.3 * Math.sin(now / 610 + 2), 0.55 + 0.2 * Math.cos(now / 470 + 1), 2, 0.2, 0.03, 0.5, 1, 1, 4.1)
-      ];
-      [[-1, 520, 0], [1, 690, 0.37]].forEach(([side, period, offset], i) => {
-        const turn = now / period + offset;
-        const along = turn - Math.floor(turn);
-        const [r, g, b] = tint(SWEEP_HUES[(Math.floor(turn) * 2 + i) % SWEEP_HUES.length], 0.9, 0.6);
-        const k = SWEEP * power * Math.sin(Math.PI * along);
-        lamps.push([side * 0.55, 0.8, 1.9 - along * 3, 0.3, r * k, g * k, b * k]);
-      });
+    const PASS = 40;
+    // 套过飞船的光环在舱里扫过去的那道光：光环缩到 SWEEP_AT 时从舱前 SWEEP_FROM 米处出发，每帧往身后走 SWEEP_SPEED 米
+    // （真按隧道的速度，两三帧就扫完了，只看得见一闪；放慢了才看得出是从前往后扫过去的）
+    const SWEEP_AT = 0.2;
+    const SWEEP_FROM = 1.7;
+    const SWEEP_SPEED = 0.07;
+    const SWEEP = 13;
+    const sweepsAt = (surge) => sweeps.slice(-2).map((s) => {
+      const k = Math.min(1, (SWEEP_FROM - s.z) * 5) * SWEEP * (0.35 + 0.65 * surge);
+      const [r, g, b] = tint(s.hue, 0.6, 0.72);
+      return [r * k, g * k, b * k, s.z];
+    });
+    const lampsAt = (surge) => {
+      // 星云在画面上离隧道尽头 r / z 个半屏宽；换成舱里的米：图上焦距 440 个单位，一个单位 (w + 8) / 390 px
+      const lens = (w * 0.5 * 390) / (440 * (w + 8));
       const passing = [];
       for (const c of clouds) {
-        const lum = Math.min(1, (0.5 - c.z) * 4, (c.z - CLOUD_GONE) * 7);
+        // 离得再近也在舱外面
+        const reach = 0.8 + c.r * 0.7;
+        const ahead = (c.z * reach) / (c.r * lens);
+        // 只算还在风挡前面的：光是迎面透过玻璃照进来的，掠到身后就不管了（从背后照过来的话，
+        // 朝着人的那面仪表板会整片泛色，像蒙了一层滤镜）
+        const lum = Math.min(1, (0.62 - c.z) * 3.5, (ahead - 0.85) * 3);
         if (lum <= 0) continue;
-        const reach = 0.75 + c.r * 0.9;
         const [r, g, b] = tint(c.hue, 0.9, 0.62);
         const k = lum * PASS * surge;
         // 画布上 y 朝下，舱里 y 朝上
-        passing.push([Math.cos(c.a) * reach, -Math.sin(c.a) * reach, (c.z - 0.1) * 5, 0.25, r * k, g * k, b * k]);
+        passing.push([Math.cos(c.a) * reach, -Math.sin(c.a) * reach, ahead, 0.3, r * k, g * k, b * k]);
       }
       passing.sort((p, q) => q[4] + q[5] + q[6] - (p[4] + p[5] + p[6]));
-      return lamps.concat(passing.slice(0, 2));
+      return passing.slice(0, 3);
     };
 
     const drawWarp = (now, step) => {
@@ -3217,7 +3339,8 @@
 
       // 迎面扑来的一团团星云，贴着舷窗擦过去：光有线条只是在看隧道，有它才像是自己在往里冲
       if (clouds.length < 12 && Math.random() < 0.07 * surge * step) {
-        clouds.push({ a: rand(0, Math.PI * 2), r: rand(0.25, 0.95), z: 1, hue: pick([215, 250, 285, 320]) });
+        // 只从上半边和两侧来：下半边被舱挡着，看不见也照不进来
+        clouds.push({ a: rand(Math.PI * 0.94, Math.PI * 2.06), r: rand(0.25, 0.95), z: 1, hue: pick([215, 250, 285, 320]) });
       }
       for (const c of clouds) {
         c.z -= speed * 0.7 * step;
@@ -3236,7 +3359,10 @@
         rings.push({ z: 1, hue: rand(215, 285) });
       }
       for (const r of rings) {
+        const before = r.z;
         r.z -= speed * 0.85 * step;
+        // 光环扩到窗框上、套过飞船的那一下：一道光从风挡那头扫进舱里（隔一圈扫一道，太密了就成了乱闪）
+        if (before > SWEEP_AT && r.z <= SWEEP_AT && ringCount++ % 2 === 0) sweeps.push({ z: SWEEP_FROM, hue: r.hue });
         if (r.z <= 0.04) continue;
         ctx.globalAlpha = Math.min(1, r.z * 9) * (1 - r.z) * 0.34;
         ctx.strokeStyle = `hsl(${r.hue}, 90%, 74%)`;
@@ -3246,6 +3372,8 @@
         ctx.stroke();
       }
       rings = rings.filter((r) => r.z > 0.04);
+      for (const s of sweeps) s.z -= SWEEP_SPEED * step;
+      sweeps = sweeps.filter((s) => s.z > -0.6);
 
       // 被拉成线的星星；越近拧得越多，整条隧道是个漩涡
       for (const s of streaks) {
@@ -3325,8 +3453,8 @@
       cockpit.style.setProperty('--spin', spin.toFixed(3));
       cockpit.style.setProperty('--sway', `${((4 + surge * 9) * Math.sin(now / 300) + surge * 7).toFixed(2)}deg`);
       cockpit.style.transform = `translate3d(${(rand(-1, 1) * surge * 2.2).toFixed(2)}px, ${(rand(-1, 1) * surge * 2.2).toFixed(2)}px, 0)`;
-      if (glow) glow.draw(lampsAt(now, surge));
-      bloom.draw(cx, cy, surge);
+      bloom.draw();
+      if (glow) glow.draw(bloom.scene, cx, cy, lampsAt(surge), sweepsAt(surge));
 
       setText('warpDate', entry.monthly ? `${year}.${pad((months % 12) + 1)}` : String(year));
       setText('hudSpeed', `${(surge * 0.99).toFixed(2)} c`);
@@ -3862,6 +3990,7 @@
       if (deep) deep.load(entry.model);
       meteors = [];
       rings = [];
+      sweeps = [];
       clouds = [];
       flybys = [];
       passed = Math.floor(entry.from / 12);

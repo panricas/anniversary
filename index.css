@@ -1481,8 +1481,7 @@ html.is-standalone .app {
   opacity: 1;
 }
 
-/* 风挡玻璃：左上角兜住的一片天光，四周一圈暗角；隧道越亮，玻璃边上映的光越多。舱的图盖在它上面，
-   所以只有窗里看得到 */
+/* 风挡玻璃：左上角兜住的一片天光，四周一圈暗角。舱的图盖在它上面，所以只有窗里看得到 */
 .cockpit-glass {
   position: absolute;
   inset: 0;
@@ -1490,7 +1489,6 @@ html.is-standalone .app {
     radial-gradient(62% 30% at 14% 9%, rgba(205, 228, 255, 0.06), transparent 70%),
     radial-gradient(40% 22% at 90% 22%, rgba(205, 228, 255, 0.035), transparent 70%),
     radial-gradient(95% 70% at 50% var(--aim, 42%), transparent 60%, rgba(2, 3, 10, 0.42));
-  box-shadow: inset 0 0 calc(34px + var(--surge, 0) * 56px) rgba(120, 170, 255, calc(0.06 + var(--surge, 0) * 0.18));
 }
 
 /* 玻璃上的瞄准环 */
@@ -1584,19 +1582,19 @@ html.is-standalone .app {
   height: 100%;
 }
 
-/* 隧道打在舱上的光：熄火时只剩一点，推力越大越亮 */
+/* 隧道打在舱上的光（不会动的那张，只在现算不了光的手机上用）：熄火时只剩一点，推力越大越亮 */
 .cockpit-lit {
   opacity: calc(0.14 + var(--surge, 0) * 0.86);
   will-change: opacity;
 }
 
-/* 窗外的亮光晕到窗框上：一张缩得很小、糊开了的隧道画面，放大盖在舱上，飞得越快晕得越开 */
+/* 强光在眼睛里晕开的那一点：一张缩得很小、糊开了的隧道画面，放大盖在舱上，很淡 */
 .cockpit-bloom {
   position: absolute;
   inset: 4px;
   width: calc(100% - 8px);
   height: calc(100% - 8px);
-  opacity: calc(0.15 + var(--surge, 0) * 0.5);
+  opacity: calc(0.06 + var(--surge, 0) * 0.2);
 }
 
 .cosmos.is-sky .cockpit-bloom {
