@@ -32,7 +32,7 @@
         ['resize', 'orientationchange', 'pageshow'].forEach((type) => window.addEventListener(type, fit));
       })();
     </script>
-    <link rel="stylesheet" href="./index.css?v=1796029016" />
+    <link rel="stylesheet" href="./index.css?v=1796034699" />
   </head>
   <body>
     <div class="app" id="app">
@@ -154,9 +154,9 @@
           <!-- 舱本身是一张渲染好的图，贴着屏幕底、宽度铺满，高出屏幕的部分从上面裁掉。上面再叠一张
                「隧道的光打在舱上」的图，推力越大越亮；再上面一层画布现算擦着窗飞过去的光照进舱里的样子。读数按图里三块屏的位置叠上去（图是 390 × 929 个单位） -->
           <div class="cockpit-shell">
-            <img class="cockpit-body" src="./art/cockpit.webp?v=1796029016" alt="" decoding="async" />
-            <img class="cockpit-lit" data-src="./art/cockpit-lit.webp?v=1796029016" alt="" decoding="async" />
-            <canvas class="cockpit-glow" id="cockpitGlow" data-form="./art/cockpit-form.webp?v=1796029016" data-depth="./art/cockpit-depth.webp?v=1796029016"></canvas>
+            <img class="cockpit-body" src="./art/cockpit.webp?v=1796034699" alt="" decoding="async" />
+            <img class="cockpit-lit" data-src="./art/cockpit-lit.webp?v=1796034699" alt="" decoding="async" />
+            <canvas class="cockpit-glow" id="cockpitGlow" data-form="./art/cockpit-form.webp?v=1796034699" data-depth="./art/cockpit-depth.webp?v=1796034699"></canvas>
             <svg class="cockpit-read" viewBox="0 0 390 929" aria-hidden="true">
               <!-- 下面的坐标是按旧图（视线点 195,439、焦距 520）量的；现在的图视线点在 195,524、焦距 440，整组换算过去 -->
               <g transform="translate(195 524) scale(0.8462) translate(-195 -439)">
@@ -234,7 +234,7 @@
     </div>
 
     <!-- 正文是加密的：lock.js 验过密码、解开之后，才由它去加载 index.js -->
-    <script src="./vault.js?v=1796029016"></script>
-    <script src="./lock.js?v=1796029016"></script>
+    <script src="./vault.js?v=1796034699"></script>
+    <script src="./lock.js?v=1796034699"></script>
   </body>
 </html>

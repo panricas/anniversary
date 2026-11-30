@@ -2742,8 +2742,8 @@
     })();
 
     // 窗外的光透过玻璃照进舱里。舱的形状存在两张图里：一张 2 × 2 四格（每个像素朝哪边；是不是窗框、多糙、
-    // 反光的方向上是不是窗；本身多亮、窗玻璃上哪儿脏；缝里多暗、看得到多少窗、隧道尽头照不照得到），
-    // 一张是每个像素离眼睛多远（这张不能有损压，差一点影子的边就成了一格一格的）。
+    // 反光的方向上是不是窗；本身什么颜色；缝里多暗、看得到多少窗、隧道尽头照不照得到），
+    // 一张是每个像素离眼睛多远（这张不能有损压，差一点影子的边就成了一格一格的），顺带记着窗玻璃上哪儿脏。
     // 每帧把隧道那张画布缩小了当「窗外此刻的样子」传进来，现算三样：光滑的表面上映出窗外的光迹；
     // 隧道尽头和整片窗给舱里打的底光；贴着窗掠过去的星云照进来的那一片光，窗柱、台沿的影子跟着它扫过去。
     // 窗框朝人的那一面背着光，一直是黑的。拿不到 WebGL2、图没到，就没有这一层，退回那张不会动的受光图
@@ -2836,28 +2836,29 @@
           return sky(vec2(195.0 + q.x, 524.0 - q.y), soft);
         }
         // 一束光照在一个点上：漫反射加一个高光
-        vec3 shine(vec3 n, vec3 v, vec3 l, float albedo, float a2) {
+        vec3 shine(vec3 n, vec3 v, vec3 l, vec3 albedo, float a2) {
           float nl = max(dot(n, l), 0.0);
           vec3 h = normalize(l + v);
           float nh = max(dot(n, h), 0.0);
           float dd = nh * nh * (a2 - 1.0) + 1.0;
           float fres = 0.045 + 0.955 * pow(1.0 - max(dot(h, v), 0.0), 5.0);
           float spec = a2 / (3.14159 * dd * dd) * fres / (4.0 * max(dot(n, v), 0.12) * max(nl, 0.12) + 0.04);
-          return vec3(albedo * 0.318 * vec3(0.9, 1.0, 1.2) + spec) * nl;
+          return (albedo * 0.318 + spec) * nl;
         }
         void main() {
           vec3 far = pick(vec2(1.0, 0.0));
           vec3 open = pick(vec2(1.0));
-          vec3 own = pick(vec2(0.0, 1.0));
+          vec2 deep = texture(uFar, vUv).rg;
           vec2 at = vUv * vec2(390.0, 929.0);
           vec3 col = vec3(0.0);
           // 玻璃：上面的灰和水渍被窗外的光打亮，强光后面是一层薄雾
-          if (own.g > 0.004) col += own.g * (sky(at, 2.0) * 0.5 + sky(at, 4.5) * 0.7);
+          if (deep.g > 0.004) col += deep.g * (sky(at, 2.0) * 0.5 + sky(at, 4.5) * 0.7);
           if (open.r > 0.004) {
             vec3 n = normalize(pick(vec2(0.0)) * 2.0 - 1.0);
-            float albedo = own.r * own.r;
+            vec3 albedo = pick(vec2(0.0, 1.0));
+            albedo *= albedo;
             vec3 rd = normalize(vec3((at.x - 195.0) / 440.0, (524.0 - at.y) / 440.0, 1.0));
-            vec3 p = rd * texture(uFar, vUv).r;
+            vec3 p = rd * deep.r;
             float rough = max(far.g, 0.1);
             float a2 = rough * rough * rough * rough;
             float nv = max(dot(n, -rd), 0.0);
@@ -2866,7 +2867,7 @@
             float fres = 0.045 + 0.955 * pow(1.0 - nv, 5.0) * (1.0 - rough) * (1.0 - rough);
             vec3 cabin = skyAlong(r, 0.4 + rough * 5.0) * (fres * far.b * smoothstep(-0.1, 0.25, r.z) * 5.0);
             // 整片窗给的底光
-            cabin += albedo * vec3(0.9, 1.0, 1.2) * open.g * (sky(vec2(195.0, 330.0), 7.0) + sky(vec2(195.0, 520.0), 6.0)) * 9.0;
+            cabin += albedo * open.g * (sky(vec2(195.0, 330.0), 7.0) + sky(vec2(195.0, 520.0), 6.0)) * 9.0;
             // 隧道尽头那一团亮
             vec3 ahead = vec3((uCore.x - 195.0) / 440.0, (524.0 - uCore.y) / 440.0, 1.0) * 7.0 - p;
             cabin += shine(n, -rd, normalize(ahead), albedo, a2) * sky(uCore, 4.5) * (open.b * 34.0);
@@ -2953,7 +2954,8 @@
       sheet.onerror = fallBack;
       sheet.src = view.dataset.form;
 
-      // 远近那张：每个像素两个通道拼成一个数（4096 档，满档是 1.6 米），换算成米存进一张浮点贴图
+      // 远近那张：每个像素前两个通道拼成一个数（4096 档，满档是 1.6 米），换算成米；第三个通道是玻璃上的灰。
+      // 两样并排存进一张浮点贴图
       const depth = new Image();
       depth.onload = () => {
         const wide = depth.naturalWidth;
@@ -2965,7 +2967,11 @@
         g.drawImage(depth, 0, 0);
         const raw = g.getImageData(0, 0, wide, tall).data;
         const metres = new Float32Array(wide * tall);
-        for (let i = 0; i < metres.length; i++) metres[i] = (raw[i * 4] * 256 + raw[i * 4 + 1]) * (1.6 / 4095);
+        const pair = new Float32Array(wide * tall * 2);
+        for (let i = 0; i < metres.length; i++) {
+          metres[i] = (raw[i * 4] * 256 + raw[i * 4 + 1]) * (1.6 / 4095);
+          pair[i * 2 + 1] = raw[i * 4 + 2] / 255;
+        }
         // 窗的那部分没有远近（是 0）。舱的边上取样会掺进旁边的 0，所以把边上的远近往外抹两圈
         for (let round = 0; round < 2; round++) {
           const from = metres.slice();
@@ -2982,7 +2988,8 @@
         }
         gl.activeTexture(gl.TEXTURE2);
         gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.R16F, wide, tall, 0, gl.RED, gl.FLOAT, metres);
+        for (let i = 0; i < metres.length; i++) pair[i * 2] = metres[i];
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG16F, wide, tall, 0, gl.RG, gl.FLOAT, pair);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
