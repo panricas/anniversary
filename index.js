@@ -406,6 +406,98 @@
       } catch (err) {}
     };
 
+    // 烟花的声音：升空一声往上滑的哨，炸开「嘭」的一下，后面跟着零星的噼啪。都送进回响里，听着是远处天上的
+    const SKY = {
+      // span：升到顶要多少秒，哨声刚好在炸开前收住
+      rise: (span) => {
+        const t = ctx.currentTime;
+        const from = rand(620, 860);
+        const band = ctx.createBiquadFilter();
+        band.type = 'bandpass';
+        band.Q.value = 9;
+        band.frequency.setValueAtTime(from, t);
+        band.frequency.exponentialRampToValueAtTime(from * rand(2.7, 3.3), t + span);
+        const gain = ctx.createGain();
+        gain.gain.setValueAtTime(0.0001, t);
+        gain.gain.exponentialRampToValueAtTime(1, t + span * 0.7);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t + span);
+        noise(t, span).connect(band);
+        band.connect(gain);
+        emit(gain, 0.4);
+        // 哨声外面裹一层气流
+        sweep(0, span, 0.06, 1600, 5200, 0.75, 0.3);
+      },
+      bang: (kind) => {
+        const t = ctx.currentTime;
+        // 每一枚远近不一样
+        const far = rand(0.65, 1);
+        // 一团噪声：开头是亮的，马上闷下去
+        const body = ctx.createBiquadFilter();
+        body.type = 'lowpass';
+        body.Q.value = 0.7;
+        body.frequency.setValueAtTime(rand(2400, 3400), t);
+        body.frequency.exponentialRampToValueAtTime(170, t + 0.5);
+        const gain = ctx.createGain();
+        gain.gain.setValueAtTime(0.0001, t);
+        gain.gain.exponentialRampToValueAtTime(0.6 * far, t + 0.012);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t + 1);
+        noise(t, 1).connect(body);
+        body.connect(gain);
+        emit(gain, 0.7);
+        // 底下垫一个往下掉的低音。手机喇叭放不出来，戴耳机时才有胸口那一下
+        const low = ctx.createOscillator();
+        low.frequency.setValueAtTime(rand(140, 170), t);
+        low.frequency.exponentialRampToValueAtTime(52, t + 0.32);
+        const thud = ctx.createGain();
+        thud.gain.setValueAtTime(0.0001, t);
+        thud.gain.exponentialRampToValueAtTime(0.42 * far, t + 0.01);
+        thud.gain.exponentialRampToValueAtTime(0.0001, t + 0.4);
+        low.connect(thud);
+        emit(thud, 0.2);
+        low.start(t);
+        low.stop(t + 0.45);
+
+        // 垂柳不噼啪，是金丝往下落的一阵沙沙
+        if (kind === 'willow') {
+          sweep(0.15, 2.4, 0.045, 6200, 2600, 0.25, 0.4);
+          return;
+        }
+        // 噼啪：一路高频的噪声，音量只在一个个瞬间冒一下。爆裂型的那一阵落在火星熄灭的时候，又多又响
+        const loud = kind === 'crackle';
+        const begin = t + (loud ? 1.3 : 0.1);
+        const span = loud ? 1 : 0.8;
+        const moments = Array.from({ length: loud ? 30 : 9 }, () => begin + rand(0, span)).sort((a, b) => a - b);
+        const sharp = ctx.createBiquadFilter();
+        sharp.type = 'highpass';
+        sharp.frequency.value = 2600;
+        const snap = ctx.createGain();
+        snap.gain.setValueAtTime(0.0001, t);
+        let free = 0;
+        moments.forEach((at) => {
+          if (at < free) return;
+          snap.gain.setValueAtTime(0.0001, at);
+          snap.gain.exponentialRampToValueAtTime(rand(0.05, loud ? 0.2 : 0.11) * far, at + 0.002);
+          snap.gain.exponentialRampToValueAtTime(0.0001, at + 0.03);
+          free = at + 0.036;
+        });
+        const hiss = ctx.createBufferSource();
+        hiss.buffer = dust;
+        hiss.loop = true;
+        hiss.start(begin, Math.random() * 1.5);
+        hiss.stop(begin + span + 0.1);
+        hiss.connect(sharp);
+        sharp.connect(snap);
+        emit(snap, 0.5);
+      }
+    };
+    // 烟花不是手指点出来的，这时候没法新建或叫醒播放器；硬排上去的声音会攒着，等下一次点按一起炸出来。
+    // 所以只在声音已经开着的时候才响
+    const sky = (kind, detail) => {
+      try {
+        if (ctx && ctx.state === 'running') SKY[kind](detail);
+      } catch (err) {}
+    };
+
     // 穿越时的风声：一声拉长的「咻——」，和长震一起响，跟着同一条力度曲线走，越快越尖越响
     let engine = null;
     const quiet = () => {
@@ -522,7 +614,7 @@
       fire(node ? node.dataset.tap || 'tap' : 'soft', point, !e.target.closest('.haptic'));
     }, true);
 
-    return { fire, mount, rumble, hush };
+    return { fire, mount, rumble, hush, sky };
   })();
 
   const countUp = (node, target, duration) => {
@@ -703,7 +795,13 @@
         const cos = Math.cos(turn);
         const sin = Math.sin(turn);
         const reach = kind === 'five' ? 4.5 : kind === 'ring' ? 6.2 : 5.6;
-        for (const [px, py] of along(OUTLINES[kind], kind === 'ring' ? 96 : 120)) {
+        // 5 是一笔写出来的字，线太细不好认：火星多放一倍，各自往旁边挪一点，凑成一道有宽度的笔画
+        const stroke = kind === 'five' ? 0.055 : 0;
+        for (const [ox, oy] of along(OUTLINES[kind], kind === 'ring' ? 96 : stroke ? 230 : 120)) {
+          const off = stroke * Math.sqrt(Math.random());
+          const dir = rand(0, Math.PI * 2);
+          const px = ox + Math.cos(dir) * off;
+          const py = oy + Math.sin(dir) * off;
           const speed = reach * rand(0.965, 1.035);
           addStar(x, y, (px * cos - py * sin) * speed, (px * sin + py * cos) * speed, hue + rand(-8, 8), {
             gravity: 0.02,
@@ -768,7 +866,8 @@
 
     // 从底部升起一枚烟花，到 (x, y) 炸开
     const firework = (x, y, heart) => {
-      if (reduceMotion) return;
+      // 页面在后台时画面是停的，这时候放的会攒到回来一起炸
+      if (reduceMotion || document.hidden) return;
       // 造型的不连着放两枚一样的
       let kind = heart ? 'heart' : pick(SHELLS);
       if (!heart && kind === lastShell && kind !== 'peony') kind = pick(SHELLS);
@@ -782,6 +881,8 @@
         kind,
         phase: rand(0, Math.PI * 2)
       });
+      // 升到离目标 4 像素以内就炸，照下面每帧的走法算出要飞多久
+      feedback.sky('rise', Math.log((h + 37.8 - y) / 31.8) / (0.09 * PACE) / 60);
     };
 
     const addHeart = (x, y, size, extra) => {
@@ -877,6 +978,7 @@
         if (r.y <= r.ty + 4) {
           r.done = true;
           explode(r.x, r.y, r.hue, r.kind);
+          feedback.sky('bang', r.kind);
         }
       }
       rockets = rockets.filter((r) => !r.done);
