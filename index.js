@@ -571,6 +571,8 @@
     const ctx = canvas.getContext('2d');
     const HEART_COLORS = ['#e0695c', '#e0695c', '#ef8a7e', '#f3a0a8', '#f6b6a8'];
     const SHELLS = ['peony', 'peony', 'peony', 'crackle', 'willow'];
+    // 烟花的时间流速：升空、炸开、熄灭一起放慢，炸出来的大小和形状不变
+    const PACE = 0.7;
     let w = 0;
     let h = 0;
     let last = 0;
@@ -770,6 +772,7 @@
 
     const frame = (now) => {
       const step = Math.min(3, (now - last) / 16.67) || 1;
+      const slow = step * PACE;
       last = now;
       ctx.clearRect(0, 0, w, h);
 
@@ -793,13 +796,13 @@
         const r = f.r * (1.3 - 0.5 * f.life);
         ctx.globalAlpha = f.life * f.life * 0.5;
         ctx.drawImage(glowSprite(f.hue), f.x - r, f.y - r, r * 2, r * 2);
-        f.life -= 0.07 * step;
+        f.life -= 0.07 * slow;
       }
       flashes = flashes.filter((f) => f.life > 0);
 
       for (const r of rockets) {
-        r.y += ((r.ty - r.y) * 0.09 - 2.5) * step;
-        r.x += Math.sin(now / 70 + r.phase) * 0.45 * step;
+        r.y += ((r.ty - r.y) * 0.09 - 2.5) * slow;
+        r.x += Math.sin(now / 100 + r.phase) * 0.45 * slow;
         // 升空时一路往下撒火星
         addEmber(r.x + rand(-1, 1), r.y + rand(0, 8), rand(-0.35, 0.35), rand(0.4, 1.8), 38);
         addEmber(r.x + rand(-1, 1), r.y + rand(0, 8), rand(-0.35, 0.35), rand(0.4, 1.8), 38);
@@ -813,12 +816,12 @@
       rockets = rockets.filter((r) => !r.done);
 
       for (const s of stars) {
-        const drag = Math.pow(s.drag, step);
+        const drag = Math.pow(s.drag, slow);
         s.vx *= drag;
-        s.vy = s.vy * drag + s.gravity * step;
-        s.x += s.vx * step;
-        s.y += s.vy * step;
-        s.life -= s.decay * step;
+        s.vy = s.vy * drag + s.gravity * slow;
+        s.x += s.vx * slow;
+        s.y += s.vy * slow;
+        s.life -= s.decay * slow;
         if (s.life <= 0) {
           // 爆裂型：熄灭的一瞬间再炸出几点白光
           if (s.crackle) {
@@ -828,9 +831,10 @@
           continue;
         }
         s.trail.push(s.x, s.y);
-        if (s.trail.length > s.tail * 2) s.trail.splice(0, 2);
+        // 飞得慢了，尾巴多留几帧，拖出来的长度才和原来一样
+        if (s.trail.length > Math.round(s.tail / PACE) * 2) s.trail.splice(0, 2);
         // 一路掉火星，这是毛边的来源
-        if (Math.random() < s.shed * step) {
+        if (Math.random() < s.shed * slow) {
           addEmber(s.x, s.y, s.vx * 0.25 + rand(-0.4, 0.4), s.vy * 0.25 + rand(-0.4, 0.4), s.hue);
         }
 
@@ -857,12 +861,12 @@
       stars = stars.filter((s) => s.life > 0);
 
       for (const e of embers) {
-        const drag = Math.pow(0.96, step);
+        const drag = Math.pow(0.96, slow);
         e.vx *= drag;
-        e.vy = e.vy * drag + 0.035 * step;
-        e.x += e.vx * step;
-        e.y += e.vy * step;
-        e.life -= e.decay * step;
+        e.vy = e.vy * drag + 0.035 * slow;
+        e.x += e.vx * slow;
+        e.y += e.vy * slow;
+        e.life -= e.decay * slow;
         if (e.life <= 0) continue;
         ctx.globalAlpha = e.life * (Math.random() < 0.25 ? 0.3 : 1);
         ctx.fillStyle = e.color;
@@ -3839,7 +3843,7 @@
     const auto = () => {
       const { w, h } = fx.size();
       fx.firework(rand(w * 0.15, w * 0.85), rand(h * 0.12, h * 0.45));
-      timer = setTimeout(auto, rand(500, 1300));
+      timer = setTimeout(auto, rand(700, 1800));
     };
     ending.addEventListener('enter', () => {
       clearTimeout(timer);
