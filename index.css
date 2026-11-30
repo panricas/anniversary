@@ -1575,6 +1575,7 @@ html.is-standalone .app {
 }
 
 .cockpit-shell img,
+.cockpit-glow,
 .cockpit-read {
   position: absolute;
   inset: 0;
@@ -1587,6 +1588,20 @@ html.is-standalone .app {
 .cockpit-lit {
   opacity: calc(0.14 + var(--surge, 0) * 0.86);
   will-change: opacity;
+}
+
+/* 窗外的亮光晕到窗框上：一张缩得很小、糊开了的隧道画面，放大盖在舱上，飞得越快晕得越开 */
+.cockpit-bloom {
+  position: absolute;
+  inset: 4px;
+  width: calc(100% - 8px);
+  height: calc(100% - 8px);
+  opacity: calc(0.15 + var(--surge, 0) * 0.5);
+}
+
+.cosmos.is-sky .cockpit-bloom {
+  opacity: 0;
+  transition: opacity 0.4s ease;
 }
 
 /* 三块屏上的读数 */

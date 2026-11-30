@@ -2739,6 +2739,230 @@
       };
     })();
 
+    // 窗外的光透过玻璃照进舱里。舱的形状存在一张图里（2 × 2 四格：每个像素朝哪边；离眼睛多远、多糙；
+    // 本身什么颜色；左前、右前、左后、右后四个方向来的光照不照得到），每帧拿几盏会动的灯现算一遍，
+    // 叠在舱的图上面。拿不到 WebGL、图没到，就没有这一层，舱还是原来那两张图
+    const glow = (() => {
+      const view = $('cockpitGlow');
+      const LAMPS = 6;
+      let gl = null;
+      try {
+        gl = view.getContext('webgl', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false });
+      } catch (err) {}
+      if (!gl || gl.getParameter(gl.MAX_TEXTURE_SIZE) < 4096) return null;
+
+      const program = gl.createProgram();
+      [[gl.VERTEX_SHADER, `
+        attribute vec2 aCorner;
+        varying vec2 vUv;
+        void main() {
+          vUv = vec2(aCorner.x * 0.5 + 0.5, 0.5 - aCorner.y * 0.5);
+          gl_Position = vec4(aCorner, 0.0, 1.0);
+        }`], [gl.FRAGMENT_SHADER, `
+        precision highp float;
+        uniform sampler2D uForm;
+        uniform vec2 uEdge;
+        uniform vec4 uLamp[${LAMPS}];
+        uniform vec3 uGlow[${LAMPS}];
+        varying vec2 vUv;
+        const vec3 FL = vec3(-0.5923, 0.5923, 0.5463);
+        const vec3 BL = vec3(-0.5433, 0.5927, -0.5947);
+        // 右边那根窗柱：从 POST 起，顺着 LEAN 朝上朝后伸出去（左边那根是它的镜像）
+        const vec3 POST = vec3(0.35, -0.47, 1.52);
+        const vec3 LEAN = vec3(0.0106, 0.7071, -0.7071);
+        // 从 p 走到灯的这一路上，离窗柱最近有多近。离 p 太近的那一小段不算（窗柱不挡它自己）
+        float gap(vec3 p, vec3 e, vec3 a, vec3 d) {
+          vec3 r = p - a;
+          float ee = dot(e, e);
+          float ed = dot(e, d);
+          float from = min(0.12 * inversesqrt(ee), 1.0);
+          float t = clamp((ed * dot(d, r) - dot(e, r)) / max(ee - ed * ed, 1e-4), from, 1.0);
+          float s = max(dot(r + e * t, d), -0.12);
+          t = clamp(dot(d * s - r, e) / ee, from, 1.0);
+          return length(r + e * t - d * s);
+        }
+        vec3 pick(vec2 cell) {
+          return texture2D(uForm, (clamp(vUv, uEdge, 1.0 - uEdge) + cell) * 0.5).rgb;
+        }
+        void main() {
+          vec3 far = pick(vec2(1.0, 0.0));
+          vec4 open = vec4(pick(vec2(1.0, 1.0)), far.b);
+          if (dot(open, vec4(1.0)) < 0.006) {
+            gl_FragColor = vec4(0.0);
+            return;
+          }
+          vec3 n = normalize(pick(vec2(0.0)) * 2.0 - 1.0);
+          vec3 alb = pick(vec2(0.0, 1.0));
+          alb *= alb;
+          // 图是 390 × 929 个单位，视线正对 (195, 524)，焦距 440：和出图时用的是同一套
+          vec3 rd = normalize(vec3((vUv.x * 390.0 - 195.0) / 440.0, (524.0 - vUv.y * 929.0) / 440.0, 1.0));
+          vec3 p = rd * far.r * 2.5;
+          float rough = max(far.g, 0.1);
+          float a2 = rough * rough * rough * rough;
+          float nv = max(dot(n, -rd), 0.0);
+          vec3 col = vec3(0.0);
+          for (int i = 0; i < ${LAMPS}; i++) {
+            vec3 d = uLamp[i].xyz - p;
+            float d2 = dot(d, d);
+            vec3 l = d * inversesqrt(d2);
+            float nl = dot(n, l);
+            if (nl <= 0.0) continue;
+            // 灯在哪个方向，就按那个方向的「照不照得到」算影子；从脚下来的光进不来
+            vec4 w = max(vec4(dot(l, FL), dot(l, FL * vec3(-1.0, 1.0, 1.0)), dot(l, BL), dot(l, BL * vec3(-1.0, 1.0, 1.0))), 0.0);
+            w *= w * w;
+            float lit = dot(open, w) / max(dot(w, vec4(1.0)), 0.02) * smoothstep(-0.3, 0.05, l.y);
+            // 窗柱的影子单算：它跟着灯走，是一道扫过台面的暗条
+            lit *= 0.25 + 0.75 * smoothstep(0.03, 0.085, min(gap(p, d, POST, LEAN), gap(p, d, POST * vec3(-1.0, 1.0, 1.0), LEAN * vec3(-1.0, 1.0, 1.0))));
+            vec3 h = normalize(l - rd);
+            float nh = max(dot(n, h), 0.0);
+            float dd = nh * nh * (a2 - 1.0) + 1.0;
+            float fres = 0.045 + 0.955 * pow(1.0 - max(dot(h, -rd), 0.0), 5.0);
+            float spec = a2 / (3.14159 * dd * dd) * fres / (4.0 * max(nv, 0.12) * max(nl, 0.12) + 0.04);
+            col += (alb * 0.318 + spec) * uGlow[i] * (nl * lit / (d2 + uLamp[i].w));
+          }
+          col = pow(1.0 - exp(-col * 2.0), vec3(0.68));
+          // 透明度给 0：颜色是直接加到底下的舱上去的（光只会让东西更亮），不会把亮着的按键盖灰
+          gl_FragColor = vec4(col, 0.0);
+        }`]].forEach(([type, source]) => {
+        const shader = gl.createShader(type);
+        gl.shaderSource(shader, source);
+        gl.compileShader(shader);
+        gl.attachShader(program, shader);
+      });
+      gl.bindAttribLocation(program, 0, 'aCorner');
+      gl.linkProgram(program);
+      if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return null;
+      gl.useProgram(program);
+      gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+      gl.clearColor(0, 0, 0, 0);
+      const at = { lamp: gl.getUniformLocation(program, 'uLamp'), glow: gl.getUniformLocation(program, 'uGlow'), edge: gl.getUniformLocation(program, 'uEdge') };
+      const lamp = new Float32Array(LAMPS * 4);
+      const shine = new Float32Array(LAMPS * 3);
+      let ready = false;
+      let lit = false;
+
+      const sheet = new Image();
+      sheet.onload = () => {
+        gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+        gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, sheet);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        // 四格之间没有留缝，取样时往里收半个像素，别串到隔壁那格去
+        gl.uniform2f(at.edge, 1 / sheet.naturalWidth, 1 / sheet.naturalHeight);
+        ready = !gl.getError();
+      };
+      sheet.src = view.dataset.form;
+
+      const clear = () => {
+        if (!lit) return;
+        lit = false;
+        gl.clear(gl.COLOR_BUFFER_BIT);
+      };
+
+      return {
+        // 舱的图有多宽（CSS 像素），画布就跟着多大
+        resize(width, ratio) {
+          view.width = Math.round(width * ratio);
+          view.height = Math.round(width * ratio * 929 / 390);
+          gl.viewport(0, 0, view.width, view.height);
+          lit = true;
+          clear();
+        },
+        clear,
+        // lamps：[x, y, z, 软硬, 红, 绿, 蓝] 一盏一行，位置是舱里的米（x 向右、y 向上、z 向前，眼睛在原点），
+        // 颜色已经乘上了亮度；多出来的不要，不够的补黑
+        draw(lamps) {
+          if (!ready) return;
+          for (let i = 0; i < LAMPS; i++) {
+            const from = lamps[i];
+            lamp.set(from ? from.slice(0, 4) : [0, 9, 0, 1], i * 4);
+            shine.set(from ? from.slice(4) : [0, 0, 0], i * 3);
+          }
+          gl.uniform4fv(at.lamp, lamp);
+          gl.uniform3fv(at.glow, shine);
+          gl.drawArrays(gl.TRIANGLES, 0, 3);
+          lit = true;
+        }
+      };
+    })();
+
+    // 窗外的亮光晕到窗框和台面上，再拉出一道道照进舱里的光柱。把隧道那张画布一路缩小、
+    // 抠掉被舱挡住的部分，糊开、朝外拉长，放大了盖在舱上面
+    const bloom = (() => {
+      const view = $('cockpitBloom');
+      const out = view.getContext('2d');
+      const body = cockpit.querySelector('.cockpit-body');
+      const RAYS = 12;
+      const steps = [0, 1, 2].map(() => document.createElement('canvas'));
+      const beam = document.createElement('canvas');
+      let lit = false;
+      const clear = () => {
+        if (!lit) return;
+        lit = false;
+        out.clearRect(0, 0, view.width, view.height);
+      };
+      return {
+        resize() {
+          steps.concat(view, beam).forEach((step, i) => {
+            step.width = Math.ceil(canvas.width / (2 << Math.min(i, 2)));
+            step.height = Math.ceil(canvas.height / (2 << Math.min(i, 2)));
+          });
+          lit = false;
+        },
+        clear,
+        // (x, y) 是隧道尽头在屏幕上的位置，power 是光柱有多亮（0–1）
+        draw(x, y, power) {
+          let from = canvas;
+          for (const step of steps) {
+            const g = step.getContext('2d');
+            g.clearRect(0, 0, step.width, step.height);
+            g.drawImage(from, 0, 0, step.width, step.height);
+            if (from === canvas && body.complete && body.naturalWidth) {
+              // 被舱挡住的那部分隧道不算：光只从窗里漏进来
+              const k = step.width / w;
+              g.globalCompositeOperation = 'destination-out';
+              g.drawImage(body, -4 * k, (h + 4 - (w + 8) * 929 / 390) * k, (w + 8) * k, (w + 8) * 929 / 390 * k);
+              g.globalCompositeOperation = 'source-over';
+            }
+            from = step;
+          }
+          out.globalCompositeOperation = 'source-over';
+          out.clearRect(0, 0, view.width, view.height);
+          out.globalCompositeOperation = 'lighter';
+          out.globalAlpha = 1 / 9;
+          for (let i = 0; i < 9; i++) out.drawImage(from, ((i % 3) - 1) * 1.3, (Math.floor(i / 3) - 1) * 1.3);
+          // 光柱：舱里的空气被窗外的光照亮，看上去是一道道从隧道尽头朝外射的光，窗柱和台沿挡住的地方是暗的。
+          // 做法是把「窗里看得到的光」以隧道尽头为中心一圈圈放大了叠上去
+          const k = view.width / w;
+          const g = beam.getContext('2d');
+          g.globalCompositeOperation = 'source-over';
+          g.clearRect(0, 0, beam.width, beam.height);
+          g.globalCompositeOperation = 'lighter';
+          for (let i = 1; i <= RAYS; i++) {
+            const scale = 1 + i * 0.045;
+            g.globalAlpha = power * 0.3 * Math.pow(0.86, i);
+            g.drawImage(from, x * k * (1 - scale), y * k * (1 - scale), beam.width * scale, beam.height * scale);
+          }
+          g.globalAlpha = 1;
+          if (body.complete && body.naturalWidth) {
+            // 光柱只留舱里的那一段：窗外本来就亮，再盖一层只会把隧道糊成一团白
+            g.globalCompositeOperation = 'destination-in';
+            g.drawImage(body, -4 * k, (h + 4 - (w + 8) * 929 / 390) * k, (w + 8) * k, (w + 8) * 929 / 390 * k);
+          }
+          out.globalAlpha = 1;
+          out.drawImage(beam, 0, 0);
+          lit = true;
+        }
+      };
+    })();
+
     const resize = () => {
       dpr = Math.min(window.devicePixelRatio || 1, 2);
       w = app.clientWidth;
@@ -2753,6 +2977,8 @@
       // 舱的图贴着底、宽度铺满（四周各多出 4px），图里视线正对的点离图底 405/390 个宽度：隧道尽头就对在那儿
       gazeY = Math.max(h * 0.12, h + 4 - (w + 8) * 405 / 390);
       root.style.setProperty('--aim', `${gazeY.toFixed(1)}px`);
+      if (glow) glow.resize(w + 8, dpr);
+      bloom.resize();
     };
 
     // 星星里的圆形小照片
@@ -2916,6 +3142,8 @@
       music.drop();
       cockpit.style.transform = '';
       cockpit.style.setProperty('--surge', 0);
+      if (glow) glow.clear();
+      bloom.clear();
     };
 
     // 仪表上的字每帧都在算，变了才写
@@ -2926,6 +3154,47 @@
 
     // 穿越的快慢：坐稳、点火停一拍，中间加速再减速，到站后再缓一拍。画面和手上的震动都跟着它走
     const surgeAt = (p) => Math.pow(Math.sin(Math.PI * Math.min(1, Math.max(0, (p - 0.16) / 0.74))), 1.4);
+
+    // 照进舱里的灯。两盏是隧道尽头的光：左前、右前各一盏，跟着推力亮起来，位置慢慢晃、亮度一直在抖；
+    // 两盏是贴着舱顶掠过去的光带：一左一右，从窗前一路扫到身后，一道接一道（像夜里开车过隧道，
+    // 顶灯一盏盏从挡风玻璃上扫过去），每一道颜色不一样；剩下两盏跟着离得最近的星云走：
+    // 它从哪边擦过去，哪边就被它的颜色照亮
+    const CLOUD_GONE = -0.3;
+    const FILL = 12;
+    const PASS = 26;
+    const SWEEP = 20;
+    const SWEEP_HUES = [212, 188, 262, 200, 286, 224];
+    const flicker = (now, seed) => 0.62 + 0.2 * Math.sin(now / 47 + seed) + 0.12 * Math.sin(now / 21.3 + seed * 2.7) + 0.06 * Math.sin(now / 9.1 + seed * 5.3);
+    const lampsAt = (now, surge) => {
+      const power = Math.pow(surge, 1.2);
+      const fill = (x, y, z, soft, r, g, b, gain, seed) => {
+        const k = FILL * gain * power * flicker(now, seed);
+        return [x, y, z, soft, r * k, g * k, b * k];
+      };
+      const lamps = [
+        fill(-0.8 + 0.3 * Math.sin(now / 700), 0.6 + 0.2 * Math.cos(now / 530), 2, 0.2, 0.08, 0.22, 1, 1, 1.3),
+        fill(0.8 + 0.3 * Math.sin(now / 610 + 2), 0.55 + 0.2 * Math.cos(now / 470 + 1), 2, 0.2, 0.03, 0.5, 1, 1, 4.1)
+      ];
+      [[-1, 520, 0], [1, 690, 0.37]].forEach(([side, period, offset], i) => {
+        const turn = now / period + offset;
+        const along = turn - Math.floor(turn);
+        const [r, g, b] = tint(SWEEP_HUES[(Math.floor(turn) * 2 + i) % SWEEP_HUES.length], 0.9, 0.6);
+        const k = SWEEP * power * Math.sin(Math.PI * along);
+        lamps.push([side * 0.55, 0.8, 1.9 - along * 3, 0.3, r * k, g * k, b * k]);
+      });
+      const passing = [];
+      for (const c of clouds) {
+        const lum = Math.min(1, (0.5 - c.z) * 4, (c.z - CLOUD_GONE) * 7);
+        if (lum <= 0) continue;
+        const reach = 0.75 + c.r * 0.9;
+        const [r, g, b] = tint(c.hue, 0.9, 0.62);
+        const k = lum * PASS * surge;
+        // 画布上 y 朝下，舱里 y 朝上
+        passing.push([Math.cos(c.a) * reach, -Math.sin(c.a) * reach, (c.z - 0.1) * 5, 0.25, r * k, g * k, b * k]);
+      }
+      passing.sort((p, q) => q[4] + q[5] + q[6] - (p[4] + p[5] + p[6]));
+      return lamps.concat(passing.slice(0, 2));
+    };
 
     const drawWarp = (now, step) => {
       const p = Math.min(1, (now - began) / warpMs);
@@ -2957,7 +3226,8 @@
         ctx.globalAlpha = Math.min(1, (1 - c.z) * 3, (c.z - 0.06) * 6) * 0.22;
         ctx.drawImage(puff(c.hue, 0.8, 0.6), cx + ((Math.cos(c.a) * c.r) / c.z) * w * 0.5 - size, cy + ((Math.sin(c.a) * c.r) / c.z) * w * 0.5 - size, size * 2, size * 2);
       }
-      clouds = clouds.filter((c) => c.z > 0.06);
+      // 擦过舷窗、出了画面的星云还在往身后飞，它的光还照着舱里，再留它一会儿
+      clouds = clouds.filter((c) => c.z > CLOUD_GONE);
 
       // 一圈圈迎面扩大的光环，隧道感主要靠它
       ringClock += step * 16.67 * surge * 1.35;
@@ -3055,6 +3325,8 @@
       cockpit.style.setProperty('--spin', spin.toFixed(3));
       cockpit.style.setProperty('--sway', `${((4 + surge * 9) * Math.sin(now / 300) + surge * 7).toFixed(2)}deg`);
       cockpit.style.transform = `translate3d(${(rand(-1, 1) * surge * 2.2).toFixed(2)}px, ${(rand(-1, 1) * surge * 2.2).toFixed(2)}px, 0)`;
+      if (glow) glow.draw(lampsAt(now, surge));
+      bloom.draw(cx, cy, surge);
 
       setText('warpDate', entry.monthly ? `${year}.${pad((months % 12) + 1)}` : String(year));
       setText('hudSpeed', `${(surge * 0.99).toFixed(2)} c`);
