@@ -406,88 +406,125 @@
       } catch (err) {}
     };
 
-    // 烟花的声音：升空一声往上滑的哨，炸开「嘭」的一下，后面跟着零星的噼啪。都送进回响里，听着是远处天上的
+    // 烟花的声音，照真烟花的样子拆开来做：升空是笛音弹那种又尖又细的啸叫；
+    // 炸开是「啪」的一下脆响，拖着一团被回声推远的闷响，再洒下一片噼噼啪啪。都送进回响里，听着是远处天上的
+    // 噼啪的料：两秒稀稀拉拉的小爆点，每个只有一两毫秒，间隔是随机的
+    let sparks = null;
+    const crackle = (delay, length, peak, speed, wet) => {
+      if (!sparks) {
+        const rate = ctx.sampleRate;
+        sparks = ctx.createBuffer(1, rate * 2, rate);
+        const grains = sparks.getChannelData(0);
+        const every = rate / 70;
+        let i = Math.floor(Math.random() * every);
+        while (i < grains.length) {
+          const size = Math.floor(rate * rand(0.0006, 0.003));
+          const amp = 0.25 + 0.75 * Math.pow(Math.random(), 2);
+          for (let k = 0; k < size && i + k < grains.length; k++) {
+            grains[i + k] += amp * (Math.random() * 2 - 1) * Math.pow(1 - k / size, 2);
+          }
+          i += Math.floor(-Math.log(1 - Math.random()) * every) + 1;
+        }
+      }
+      const t = ctx.currentTime + delay;
+      const src = ctx.createBufferSource();
+      src.buffer = sparks;
+      src.loop = true;
+      src.playbackRate.value = speed;
+      const sharp = ctx.createBiquadFilter();
+      sharp.type = 'highpass';
+      sharp.frequency.value = 1800;
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.exponentialRampToValueAtTime(peak, t + 0.06);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + length);
+      src.connect(sharp);
+      sharp.connect(gain);
+      emit(gain, wet);
+      src.start(t, Math.random() * 1.9);
+      src.stop(t + length + 0.05);
+    };
     const SKY = {
-      // span：升到顶要多少秒，哨声刚好在炸开前收住
+      // span：升到顶要多少秒，啸叫刚好在炸开前收住。
+      // 笛音弹的声音是一个三千赫兹上下的尖音，越烧音越低，而且一直在细细地抖，所以听着像尖叫
       rise: (span) => {
         const t = ctx.currentTime;
-        const from = rand(620, 860);
-        const band = ctx.createBiquadFilter();
-        band.type = 'bandpass';
-        band.Q.value = 9;
-        band.frequency.setValueAtTime(from, t);
-        band.frequency.exponentialRampToValueAtTime(from * rand(2.7, 3.3), t + span);
+        const end = t + span;
+        const top = rand(2900, 3600);
         const gain = ctx.createGain();
         gain.gain.setValueAtTime(0.0001, t);
-        gain.gain.exponentialRampToValueAtTime(1, t + span * 0.7);
-        gain.gain.exponentialRampToValueAtTime(0.0001, t + span);
-        noise(t, span).connect(band);
-        band.connect(gain);
-        emit(gain, 0.4);
-        // 哨声外面裹一层气流
-        sweep(0, span, 0.06, 1600, 5200, 0.75, 0.3);
+        // 这个音区耳朵最灵，量给小一点，不然盖过音乐
+        gain.gain.exponentialRampToValueAtTime(0.06, t + 0.06);
+        gain.gain.setValueAtTime(0.06, t + span * 0.5);
+        gain.gain.exponentialRampToValueAtTime(0.0001, end);
+        const wobble = ctx.createOscillator();
+        wobble.frequency.value = rand(24, 34);
+        const depth = ctx.createGain();
+        // 单位是音分
+        depth.gain.value = 26;
+        wobble.connect(depth);
+        [[1, 1], [2, 0.22], [3, 0.07]].forEach(([ratio, share]) => {
+          const osc = ctx.createOscillator();
+          osc.frequency.setValueAtTime(top * ratio, t);
+          osc.frequency.exponentialRampToValueAtTime(top * 0.7 * ratio, end);
+          depth.connect(osc.detune);
+          const part = ctx.createGain();
+          part.gain.value = share;
+          osc.connect(part);
+          part.connect(gain);
+          osc.start(t);
+          osc.stop(end + 0.05);
+        });
+        wobble.start(t);
+        wobble.stop(end + 0.05);
+        emit(gain, 0.5);
+        // 啸叫外面裹一丝气流
+        sweep(0, span, 0.02, 5200, 3000, 0.3, 0.2);
       },
       bang: (kind) => {
         const t = ctx.currentTime;
         // 每一枚远近不一样
         const far = rand(0.65, 1);
-        // 一团噪声：开头是亮的，马上闷下去
+        // 最前面「啪」的一下：极短的一阵全频噪声，一上来就是最响
+        const bright = ctx.createBiquadFilter();
+        bright.type = 'highpass';
+        bright.frequency.value = 900;
+        const crack = ctx.createGain();
+        crack.gain.setValueAtTime(0.7 * far, t);
+        crack.gain.exponentialRampToValueAtTime(0.0001, t + rand(0.05, 0.09));
+        noise(t, 0.1).connect(bright);
+        bright.connect(crack);
+        emit(crack, 0.8);
+        // 跟着的一团闷响：只有噪声，没有往下滑的音高（那是鼓）。被两三下回声推着，一阵一阵地退远
         const body = ctx.createBiquadFilter();
         body.type = 'lowpass';
-        body.Q.value = 0.7;
-        body.frequency.setValueAtTime(rand(2400, 3400), t);
-        body.frequency.exponentialRampToValueAtTime(170, t + 0.5);
-        const gain = ctx.createGain();
-        gain.gain.setValueAtTime(0.0001, t);
-        gain.gain.exponentialRampToValueAtTime(0.6 * far, t + 0.012);
-        gain.gain.exponentialRampToValueAtTime(0.0001, t + 1);
-        noise(t, 1).connect(body);
-        body.connect(gain);
-        emit(gain, 0.7);
-        // 底下垫一个往下掉的低音。手机喇叭放不出来，戴耳机时才有胸口那一下
-        const low = ctx.createOscillator();
-        low.frequency.setValueAtTime(rand(140, 170), t);
-        low.frequency.exponentialRampToValueAtTime(52, t + 0.32);
-        const thud = ctx.createGain();
-        thud.gain.setValueAtTime(0.0001, t);
-        thud.gain.exponentialRampToValueAtTime(0.42 * far, t + 0.01);
-        thud.gain.exponentialRampToValueAtTime(0.0001, t + 0.4);
-        low.connect(thud);
-        emit(thud, 0.2);
-        low.start(t);
-        low.stop(t + 0.45);
+        body.Q.value = 0.5;
+        body.frequency.value = rand(650, 950);
+        const boom = ctx.createGain();
+        let level = 0.55 * far;
+        let at = t;
+        boom.gain.setValueAtTime(level, t);
+        for (let i = 0; i < 3; i++) {
+          at += rand(0.09, 0.2);
+          level *= rand(0.35, 0.55);
+          boom.gain.exponentialRampToValueAtTime(level * 0.35, at);
+          at += 0.012;
+          boom.gain.exponentialRampToValueAtTime(level, at);
+        }
+        boom.gain.exponentialRampToValueAtTime(0.0001, at + 0.7);
+        noise(t, at - t + 0.75).connect(body);
+        body.connect(boom);
+        emit(boom, 0.9);
 
-        // 垂柳不噼啪，是金丝往下落的一阵沙沙
+        // 火星散开时的一片噼啪。垂柳的又轻又长，还带一阵金丝下落的沙沙；
+        // 爆裂型的在火星熄灭、冒白光的时候再来一阵更密更响的
         if (kind === 'willow') {
-          sweep(0.15, 2.4, 0.045, 6200, 2600, 0.25, 0.4);
+          crackle(0.1, 2.6, 0.12 * far, 0.8, 0.5);
+          sweep(0.15, 2.4, 0.04, 6200, 2600, 0.25, 0.4);
           return;
         }
-        // 噼啪：一路高频的噪声，音量只在一个个瞬间冒一下。爆裂型的那一阵落在火星熄灭的时候，又多又响
-        const loud = kind === 'crackle';
-        const begin = t + (loud ? 1.3 : 0.1);
-        const span = loud ? 1 : 0.8;
-        const moments = Array.from({ length: loud ? 30 : 9 }, () => begin + rand(0, span)).sort((a, b) => a - b);
-        const sharp = ctx.createBiquadFilter();
-        sharp.type = 'highpass';
-        sharp.frequency.value = 2600;
-        const snap = ctx.createGain();
-        snap.gain.setValueAtTime(0.0001, t);
-        let free = 0;
-        moments.forEach((at) => {
-          if (at < free) return;
-          snap.gain.setValueAtTime(0.0001, at);
-          snap.gain.exponentialRampToValueAtTime(rand(0.05, loud ? 0.2 : 0.11) * far, at + 0.002);
-          snap.gain.exponentialRampToValueAtTime(0.0001, at + 0.03);
-          free = at + 0.036;
-        });
-        const hiss = ctx.createBufferSource();
-        hiss.buffer = dust;
-        hiss.loop = true;
-        hiss.start(begin, Math.random() * 1.5);
-        hiss.stop(begin + span + 0.1);
-        hiss.connect(sharp);
-        sharp.connect(snap);
-        emit(snap, 0.5);
+        crackle(0.06, 1.3, 0.22 * far, 1, 0.5);
+        if (kind === 'crackle') crackle(1.25, 1.2, 0.4 * far, 1.5, 0.5);
       }
     };
     // 烟花不是手指点出来的，这时候没法新建或叫醒播放器；硬排上去的声音会攒着，等下一次点按一起炸出来。
