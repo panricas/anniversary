@@ -32,7 +32,7 @@
         ['resize', 'orientationchange', 'pageshow'].forEach((type) => window.addEventListener(type, fit));
       })();
     </script>
-    <link rel="stylesheet" href="./index.css?v=1796034699" />
+    <link rel="stylesheet" href="./index.css?v=1796035938" />
   </head>
   <body>
     <div class="app" id="app">
@@ -152,11 +152,13 @@
           <p class="warp-skip">轻触跳过</p>
 
           <!-- 舱本身是一张渲染好的图，贴着屏幕底、宽度铺满，高出屏幕的部分从上面裁掉。上面再叠一张
-               「隧道的光打在舱上」的图，推力越大越亮；再上面一层画布现算擦着窗飞过去的光照进舱里的样子。读数按图里三块屏的位置叠上去（图是 390 × 929 个单位） -->
+               「隧道的光打在舱上」的图，推力越大越亮；再上面一层画布现算擦着窗飞过去的光照进舱里的样子。读数按图里三块屏的位置叠上去（图是 390 × 929 个单位）。
+               外面那层是整个舱的姿态：比屏幕大一圈，拐弯时跟着侧倾，一路上晃，都由脚本每帧写 -->
+          <div class="cockpit-rig" id="cockpitRig">
           <div class="cockpit-shell">
-            <img class="cockpit-body" src="./art/cockpit.webp?v=1796034699" alt="" decoding="async" />
-            <img class="cockpit-lit" data-src="./art/cockpit-lit.webp?v=1796034699" alt="" decoding="async" />
-            <canvas class="cockpit-glow" id="cockpitGlow" data-form="./art/cockpit-form.webp?v=1796034699" data-depth="./art/cockpit-depth.webp?v=1796034699"></canvas>
+            <img class="cockpit-body" src="./art/cockpit.webp?v=1796035938" alt="" decoding="async" />
+            <img class="cockpit-lit" data-src="./art/cockpit-lit.webp?v=1796035938" alt="" decoding="async" />
+            <canvas class="cockpit-glow" id="cockpitGlow" data-form="./art/cockpit-form.webp?v=1796035938" data-depth="./art/cockpit-depth.webp?v=1796035938"></canvas>
             <svg class="cockpit-read" viewBox="0 0 390 929" aria-hidden="true">
               <!-- 下面的坐标是按旧图（视线点 195,439、焦距 520）量的；现在的图视线点在 195,524、焦距 440，整组换算过去 -->
               <g transform="translate(195 524) scale(0.8462) translate(-195 -439)">
@@ -166,21 +168,26 @@
               <path class="read-track" d="M152 718h86" />
               <path class="read-go" d="M152 718h86" />
 
-              <!-- 左屏：航速 -->
+              <!-- 中屏底下靠左的小屏：航速（原先在仪表台左边，整组挪过来） -->
+              <g transform="translate(75.5 84)">
               <circle class="dial-ticks" cx="87" cy="675" r="15.500" />
               <path class="dial-arc" d="M75.330 686.670A16.500 16.500 0 1 1 98.670 686.670" />
               <line class="gauge-needle" x1="87" y1="675" x2="87" y2="661.500" />
               <circle class="dial-hub" cx="87" cy="675" r="1.800" />
               <text class="read-num" id="hudSpeed" x="87" y="707"></text>
+              </g>
 
-              <!-- 右屏：倒着走的钟，和已经回溯了几个月 -->
+              <!-- 靠右的小屏：倒着走的钟，和已经回溯了几个月 -->
+              <g transform="translate(-75.5 84)">
               <circle class="clock-ticks" cx="303" cy="675" r="15.500" />
               <line class="clock-hour" x1="303" y1="675" x2="303" y2="666" />
               <line class="clock-minute" x1="303" y1="675" x2="303" y2="661.500" />
               <circle class="dial-hub" cx="303" cy="675" r="1.800" />
               <text class="read-num" id="hudBack" x="303" y="707"></text>
               </g>
+              </g>
             </svg>
+          </div>
           </div>
 
           <!-- 强光在眼睛里晕开的那一点 -->
@@ -234,7 +241,7 @@
     </div>
 
     <!-- 正文是加密的：lock.js 验过密码、解开之后，才由它去加载 index.js -->
-    <script src="./vault.js?v=1796034699"></script>
-    <script src="./lock.js?v=1796034699"></script>
+    <script src="./vault.js?v=1796035938"></script>
+    <script src="./lock.js?v=1796035938"></script>
   </body>
 </html>

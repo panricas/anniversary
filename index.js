@@ -1442,7 +1442,10 @@
     const viewer = $('viewer');
     const card = $('viewerCard');
     const cockpit = $('cockpit');
+    const rig = $('cockpitRig');
     const WARP_MS = 5400;
+    // 舱绕着视线正对的那一点放大了多少（和样式里 .cockpit-rig 的是同一个数）：多出来的一圈留给侧倾和晃动
+    const ZOOM = 1.1;
     const RAD = Math.PI / 180;
     const VIDEO = /\.(mp4|mov|m4v|webm)(\?.*)?$/i;
     const LABEL = '11px -apple-system, "PingFang SC", "Helvetica Neue", sans-serif';
@@ -1468,6 +1471,11 @@
     let sweeps = [];
     let clouds = [];
     let flybys = [];
+    // 舱此刻的姿态：往哪边挪了多少（px）、侧倾了多少（弧度，顺时针为正）
+    const pose = { x: 0, y: 0, roll: 0 };
+    // 这一程先往哪边拐（-1 左、1 右），和光环套过飞船时那一下颠簸（一根弹簧：位置、速度）
+    let bank = 1;
+    const jolt = { y: 0, v: 0 };
     let passed = 0;
     let spin = 0;
     let turn = 0;
@@ -2774,7 +2782,7 @@
         uniform sampler2D uSky;
         uniform sampler2D uFar;
         uniform vec2 uEdge;
-        uniform vec4 uWindow;
+        uniform vec3 uWindow[2];
         uniform vec2 uCore;
         uniform vec4 uLamp[${LAMPS}];
         uniform vec3 uGlow[${LAMPS}];
@@ -2810,16 +2818,18 @@
         // 灯在 p + e：它的光到不到得了 p。光只能从窗里进来：窗柱、风挡下沿以下的机头、仪表台、
         // 两边的窗台都挡光。每一样只对「在它后面」的点算，交界处是渐变的，硬切会出锯齿
         float reach(vec3 p, vec3 e) {
-          float lit = smoothstep(0.034, 0.072, min(gap(p, e, POST, LEAN), gap(p, e, POST * FLIP, LEAN * FLIP)));
+          // 离窗越远，影子的边越虚：落在台面上的还利索，落到座位上那两位的背上已经是一片柔和的明暗
+          float blur = clamp((POST.z - p.z - 0.25) * 0.6, 0.0, 0.2);
+          float lit = smoothstep(0.034 - blur * 0.25, 0.072 + blur, min(gap(p, e, POST, LEAN), gap(p, e, POST * FLIP, LEAN * FLIP)));
           vec3 lamp = p + e;
           float ahead = max(e.z, 0.001);
           float t = (POST.z - p.z) / ahead;
-          lit *= mix(1.0, smoothstep(0.0, 0.05, p.y + e.y * t - POST.y - 0.02), smoothstep(POST.z - 0.01, POST.z - 0.06, p.z) * smoothstep(POST.z, POST.z + 0.1, lamp.z));
+          lit *= mix(1.0, smoothstep(-blur, 0.05 + blur, p.y + e.y * t - POST.y - 0.02), smoothstep(POST.z - 0.01, POST.z - 0.06, p.z) * smoothstep(POST.z, POST.z + 0.1, lamp.z));
           float z = max(0.92, p.z + 0.02);
           t = (z - p.z) / ahead;
-          lit *= mix(1.0, smoothstep(-0.004, 0.03, p.y + e.y * t - deck(p.x + e.x * t, z)), smoothstep(0.012, 0.045, deck(p.x, p.z) - p.y) * smoothstep(0.92, 1.0, lamp.z));
+          lit *= mix(1.0, smoothstep(-0.004 - blur, 0.03 + blur, p.y + e.y * t - deck(p.x + e.x * t, z)), smoothstep(0.012, 0.045, deck(p.x, p.z) - p.y) * smoothstep(0.92, 1.0, lamp.z));
           t = (sign(lamp.x) * 0.38 - p.x) / (abs(e.x) < 0.001 ? 0.001 : e.x);
-          lit *= mix(1.0, smoothstep(0.0, 0.05, p.y + e.y * t - sill(p.z + e.z * t) - 0.027), smoothstep(0.375, 0.33, abs(p.x)) * smoothstep(0.4, 0.5, abs(lamp.x)));
+          lit *= mix(1.0, smoothstep(-blur, 0.05 + blur, p.y + e.y * t - sill(p.z + e.z * t) - 0.027), smoothstep(0.375, 0.33, abs(p.x)) * smoothstep(0.4, 0.5, abs(lamp.x)));
           return lit;
         }
         vec3 pick(vec2 cell) {
@@ -2827,7 +2837,8 @@
         }
         // 窗外的光：at 是图上的位置（390 × 929 个单位），soft 越大取得越糊。画布上的颜色压过，往回提一提
         vec3 sky(vec2 at, float soft) {
-          vec3 c = textureLod(uSky, uWindow.xy + at * uWindow.zw, soft).rgb;
+          vec3 q = vec3(at, 1.0);
+          vec3 c = textureLod(uSky, vec2(dot(uWindow[0], q), dot(uWindow[1], q)), soft).rgb;
           return c * (c + 0.12);
         }
         // 朝 d 这个方向看出去是窗外的哪儿。图上视线正对 (195, 524)，焦距 440
@@ -2918,6 +2929,7 @@
       const lamp = new Float32Array(LAMPS * 4);
       const shine = new Float32Array(LAMPS * 3);
       const band = new Float32Array(8);
+      const win = new Float32Array(6);
       let ready = 0;
       let lit = false;
       // 两张图都到了才开始算；哪张出了岔子都退回那张不会动的受光图
@@ -3024,11 +3036,19 @@
           gl.activeTexture(gl.TEXTURE1);
           gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, scene);
           gl.generateMipmap(gl.TEXTURE_2D);
-          // 舱的图一个单位是 unit 个 CSS 像素，左边多出去 4px，底边比屏幕低 4px
-          const unit = (w + 8) / 390;
-          const top = h + 4 - 929 * unit;
-          gl.uniform4f(at.uWindow, -4 / w, top / h, unit / w, unit / h);
-          gl.uniform2f(at.uCore, (x + 4) / unit, (y - top) / unit);
+          // 图上的一点落在屏幕上哪儿：图绕着视线正对的 (195, 524) 放大、侧倾，再整个挪开一点。
+          // 没放大时一个单位是 (w + 8) / 390 个 CSS 像素，底边比屏幕低 4px
+          const unit = ((w + 8) / 390) * ZOOM;
+          const ox = w / 2 + pose.x;
+          const oy = h + 4 - (405 * (w + 8)) / 390 + pose.y;
+          const c = Math.cos(pose.roll) * unit;
+          const s = Math.sin(pose.roll) * unit;
+          win.set([c / w, -s / w, (ox - c * 195 + s * 524) / w, s / h, c / h, (oy - s * 195 - c * 524) / h]);
+          gl.uniform3fv(at.uWindow, win);
+          // 反过来：屏幕上的隧道尽头在图上哪儿
+          const dx = (x - ox) / (unit * unit);
+          const dy = (y - oy) / (unit * unit);
+          gl.uniform2f(at.uCore, 195 + c * dx + s * dy, 524 - s * dx + c * dy);
           for (let i = 0; i < LAMPS; i++) {
             const from = lamps[i];
             lamp.set(from ? from.slice(0, 4) : [0, 9, 0, 1], i * 4);
@@ -3082,8 +3102,17 @@
             // 被舱挡住的那部分隧道不算：光只从窗里漏出来
             const k = from.width / w;
             const g = from.getContext('2d');
+            const tall = ((w + 8) * 929) / 390;
+            const oy = h + 4 - (405 * (w + 8)) / 390;
             g.globalCompositeOperation = 'destination-out';
-            g.drawImage(body, -4 * k, (h + 4 - (w + 8) * 929 / 390) * k, (w + 8) * k, (w + 8) * 929 / 390 * k);
+            // 舱此刻放大、侧倾、挪到了哪儿，就照着那个样子抠
+            g.setTransform(k, 0, 0, k, 0, 0);
+            g.translate(w / 2 + pose.x, oy + pose.y);
+            g.rotate(pose.roll);
+            g.scale(ZOOM, ZOOM);
+            g.translate(-w / 2, -oy);
+            g.drawImage(body, -4, h + 4 - tall, w + 8, tall);
+            g.setTransform(1, 0, 0, 1, 0, 0);
             g.globalCompositeOperation = 'source-over';
           }
           out.globalCompositeOperation = 'source-over';
@@ -3111,6 +3140,8 @@
       // 舱的图贴着底、宽度铺满（四周各多出 4px），图里视线正对的点离图底 405/390 个宽度：隧道尽头就对在那儿
       gazeY = Math.max(h * 0.12, h + 4 - (w + 8) * 405 / 390);
       root.style.setProperty('--aim', `${gazeY.toFixed(1)}px`);
+      // 舱绕着图上视线正对的那一点放大、侧倾
+      rig.style.transformOrigin = `50% ${(h + 8 - (405 * (w + 8)) / 390).toFixed(1)}px`;
       if (glow) glow.resize(w + 8, dpr);
       bloom.resize();
     };
@@ -3275,6 +3306,8 @@
       root.classList.add('is-sky');
       music.drop();
       cockpit.style.transform = '';
+      rig.style.transform = '';
+      pose.x = pose.y = pose.roll = 0;
       cockpit.style.setProperty('--surge', 0);
       if (glow) glow.clear();
       bloom.clear();
@@ -3305,8 +3338,8 @@
       return [r * k, g * k, b * k, s.z];
     });
     const lampsAt = (surge) => {
-      // 星云在画面上离隧道尽头 r / z 个半屏宽；换成舱里的米：图上焦距 440 个单位，一个单位 (w + 8) / 390 px
-      const lens = (w * 0.5 * 390) / (440 * (w + 8));
+      // 星云在画面上离隧道尽头 r / z 个半屏宽；换成舱里的米：图上焦距 440 个单位，一个单位 (w + 8) / 390 × ZOOM px
+      const lens = (w * 0.5 * 390) / (440 * (w + 8) * ZOOM);
       const passing = [];
       for (const c of clouds) {
         // 离得再近也在舱外面
@@ -3329,9 +3362,14 @@
       const p = Math.min(1, (now - began) / warpMs);
       const surge = surgeAt(p);
       const speed = 0.0012 + 0.05 * surge;
-      // 飞船在轻轻压弯，隧道尽头相对准星左右漂
-      const cx = w / 2 + Math.sin(now / 1100) * w * 0.04 * surge;
-      const cy = gazeY + Math.cos(now / 1500) * w * 0.025 * surge;
+      const tick = now / 1000;
+      // 拐弯：一程里先朝一边压过去，再反过来压回另一边（-1 左满舵，1 右满舵），起步和到站时是直的
+      const steer = bank * Math.max(-1, Math.min(1, Math.sin(Math.PI * 2.7 * (p - 0.53)) + 0.22 * Math.sin(tick * 2.1 + 1))) * Math.min(1, surge * 1.6);
+      // 隧道跟着弯过去：越远的一截偏得越多，贴到眼前的还在正前方。(cx, cy) 是眼前这一截的中心，尽头在 (cx + bendX, cy + bendY)
+      const cx = w / 2 + Math.sin(now / 1100) * w * 0.03 * surge;
+      const cy = gazeY + Math.cos(now / 1500) * w * 0.02 * surge;
+      const bendX = steer * w * 0.24;
+      const bendY = (Math.sin(tick * 1.3 + 2) * 0.035 - Math.abs(steer) * 0.03) * w * surge;
       const swirl = 0.5 * surge;
 
       const shakeX = rand(-1, 1) * surge * 1.6;
@@ -3342,7 +3380,7 @@
 
       const halo = 110 + 210 * surge;
       ctx.globalAlpha = 0.18 + 0.5 * surge;
-      ctx.drawImage(glowSprite(228), cx - halo, cy - halo, halo * 2, halo * 2);
+      ctx.drawImage(glowSprite(228), cx + bendX - halo, cy + bendY - halo, halo * 2, halo * 2);
 
       // 迎面扑来的一团团星云，贴着舷窗擦过去：光有线条只是在看隧道，有它才像是自己在往里冲
       if (clouds.length < 12 && Math.random() < 0.07 * surge * step) {
@@ -3354,7 +3392,7 @@
         if (c.z <= 0.06) continue;
         const size = (0.2 / c.z) * w;
         ctx.globalAlpha = Math.min(1, (1 - c.z) * 3, (c.z - 0.06) * 6) * 0.22;
-        ctx.drawImage(puff(c.hue, 0.8, 0.6), cx + ((Math.cos(c.a) * c.r) / c.z) * w * 0.5 - size, cy + ((Math.sin(c.a) * c.r) / c.z) * w * 0.5 - size, size * 2, size * 2);
+        ctx.drawImage(puff(c.hue, 0.8, 0.6), cx + bendX * c.z + ((Math.cos(c.a) * c.r) / c.z) * w * 0.5 - size, cy + bendY * c.z + ((Math.sin(c.a) * c.r) / c.z) * w * 0.5 - size, size * 2, size * 2);
       }
       // 擦过舷窗、出了画面的星云还在往身后飞，它的光还照着舱里，再留它一会儿
       clouds = clouds.filter((c) => c.z > CLOUD_GONE);
@@ -3369,13 +3407,17 @@
         const before = r.z;
         r.z -= speed * 0.85 * step;
         // 光环扩到窗框上、套过飞船的那一下：一道光从风挡那头扫进舱里（隔一圈扫一道，太密了就成了乱闪）
-        if (before > SWEEP_AT && r.z <= SWEEP_AT && ringCount++ % 2 === 0) sweeps.push({ z: SWEEP_FROM, hue: r.hue });
+        if (before > SWEEP_AT && r.z <= SWEEP_AT && ringCount++ % 2 === 0) {
+          sweeps.push({ z: SWEEP_FROM, hue: r.hue });
+          // 穿过光环的那一下，船身跟着颠一下
+          jolt.v += (ringCount % 4 < 2 ? 1 : -1) * (90 + 80 * surge);
+        }
         if (r.z <= 0.04) continue;
         ctx.globalAlpha = Math.min(1, r.z * 9) * (1 - r.z) * 0.34;
         ctx.strokeStyle = `hsl(${r.hue}, 90%, 74%)`;
         ctx.lineWidth = 1 + (1 - r.z) * 2.4;
         ctx.beginPath();
-        ctx.arc(cx, cy, (0.15 / r.z) * w, 0, Math.PI * 2);
+        ctx.arc(cx + bendX * r.z, cy + bendY * r.z, (0.15 / r.z) * w, 0, Math.PI * 2);
         ctx.stroke();
       }
       rings = rings.filter((r) => r.z > 0.04);
@@ -3391,16 +3433,16 @@
         }
         const tail = Math.min(1.15, s.z + speed * s.k * 8 + 0.003);
         const b = s.a + swirl * (1 - tail);
-        const tx = cx + ((Math.cos(b) * s.r) / tail) * w * 0.5;
-        const ty = cy + ((Math.sin(b) * s.r) / tail) * w * 0.5;
+        const tx = cx + bendX * tail + ((Math.cos(b) * s.r) / tail) * w * 0.5;
+        const ty = cy + bendY * tail + ((Math.sin(b) * s.r) / tail) * w * 0.5;
         // 尾巴也出了屏幕才算飞过去，不然头一出界整条光迹会突然消失
         if (tx < -40 || tx > w + 40 || ty < -40 || ty > h + 40) {
           s.z = 1;
           continue;
         }
         const a = s.a + swirl * (1 - s.z);
-        const dx = cx + ((Math.cos(a) * s.r) / s.z) * w * 0.5 - tx;
-        const dy = cy + ((Math.sin(a) * s.r) / s.z) * w * 0.5 - ty;
+        const dx = cx + bendX * s.z + ((Math.cos(a) * s.r) / s.z) * w * 0.5 - tx;
+        const dy = cy + bendY * s.z + ((Math.sin(a) * s.r) / s.z) * w * 0.5 - ty;
         const len = Math.hypot(dx, dy) || 0.001;
         const near = 1 - s.z;
         const half = (2.2 + near * 10) * s.size;
@@ -3448,7 +3490,7 @@
         if (f.z <= 0.05) continue;
         ctx.globalAlpha = Math.min(1, (1 - f.z) * 4) * Math.min(1, (f.z - 0.05) * 9) * 0.9;
         ctx.font = `italic ${Math.min(260, 12 / f.z)}px Didot, "Bodoni 72", Georgia, serif`;
-        ctx.fillText(f.text, cx + ((f.side * 0.075) / f.z) * w * 0.5, cy + (f.lift / f.z) * w * 0.5);
+        ctx.fillText(f.text, cx + bendX * f.z + ((f.side * 0.075) / f.z) * w * 0.5, cy + bendY * f.z + (f.lift / f.z) * w * 0.5);
       }
       flybys = flybys.filter((f) => f.z > 0.05);
       ctx.restore();
@@ -3458,10 +3500,20 @@
       cockpit.style.setProperty('--surge', surge.toFixed(3));
       cockpit.style.setProperty('--go', p.toFixed(3));
       cockpit.style.setProperty('--spin', spin.toFixed(3));
-      cockpit.style.setProperty('--sway', `${((4 + surge * 9) * Math.sin(now / 300) + surge * 7).toFixed(2)}deg`);
+      cockpit.style.setProperty('--sway', `${((4 + surge * 9) * Math.sin(now / 300) + surge * 7 + steer * 15).toFixed(2)}deg`);
       cockpit.style.transform = `translate3d(${(rand(-1, 1) * surge * 2.2).toFixed(2)}px, ${(rand(-1, 1) * surge * 2.2).toFixed(2)}px, 0)`;
+      // 船身的姿态：朝哪边拐就往哪边侧倾（人被甩向外侧，舱在眼里往里偏一点）；一路上慢慢地左右上下晃；
+      // 穿过光环那一下的颠簸是一根弹簧，颠起来再晃两下停住
+      const dt = Math.min(step, 3) / 60;
+      jolt.v += (-620 * jolt.y - 11 * jolt.v) * dt;
+      jolt.y += jolt.v * dt;
+      // 幅度是照着四周多出来的那一圈定的（最窄的手机上每边 24px 左右），再大舱的底角会转进屏幕里露出边
+      pose.roll = (steer * 2 + Math.sin(tick * 5.3) * 0.25 * surge + jolt.y * 0.03) * RAD;
+      pose.x = (Math.sin(tick * 7.1) + Math.sin(tick * 11.3 + 1.7)) * 1.1 * surge + steer * 2;
+      pose.y = (Math.sin(tick * 6.3 + 0.6) + Math.sin(tick * 9.7)) * 2.4 * surge + jolt.y;
+      rig.style.transform = `translate3d(${pose.x.toFixed(2)}px, ${pose.y.toFixed(2)}px, 0) rotate(${pose.roll.toFixed(5)}rad) scale(${ZOOM})`;
       bloom.draw();
-      if (glow) glow.draw(bloom.scene, cx, cy, lampsAt(surge), sweepsAt(surge));
+      if (glow) glow.draw(bloom.scene, cx + bendX, cy + bendY, lampsAt(surge), sweepsAt(surge));
 
       setText('warpDate', entry.monthly ? `${year}.${pad((months % 12) + 1)}` : String(year));
       setText('hudSpeed', `${(surge * 0.99).toFixed(2)} c`);
@@ -4000,6 +4052,8 @@
       sweeps = [];
       clouds = [];
       flybys = [];
+      bank = Math.random() < 0.5 ? -1 : 1;
+      jolt.y = jolt.v = 0;
       passed = Math.floor(entry.from / 12);
       spin = 0;
       // 今年的相册不用往回飞，飞一小段就到

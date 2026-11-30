@@ -1562,6 +1562,19 @@ html.is-standalone .app {
   color: rgba(238, 243, 255, 0.4);
 }
 
+/* 舱的姿态：绕着视线正对的那一点（位置由脚本写）放大一圈，四周多出来的那一截是留给侧倾和晃动的，
+   转起来、晃起来都不会露出边。穿越时每帧的侧倾和晃动由脚本写在它身上 */
+.cockpit-rig {
+  position: absolute;
+  inset: 0;
+  transform: scale(1.1);
+  will-change: transform;
+}
+
+.cosmos.is-sky .cockpit-rig {
+  transition: transform 0.4s ease;
+}
+
 /* 舱：图是 390 × 929 个单位，视线正对的点在 (195, 524)。贴着底、宽度铺满，手机没那么长，上面一截裁掉 */
 .cockpit-shell {
   position: absolute;
