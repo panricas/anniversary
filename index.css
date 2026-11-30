@@ -57,7 +57,7 @@ button {
 }
 
 /* 整个页面固定为一个手机屏幕大小的舞台，电脑上打开时居中显示。
-   四边钉在窗口上而不是按 100vh 算高：微信和「添加到主屏幕」里 vh 有时算得比实际矮，底下会空出一条 */
+   四边钉在窗口上而不是按 100vh 算高：微信里 vh 是按收起工具栏后的高度算的，底下会被挡住一截 */
 .app {
   position: fixed;
   top: 0;
@@ -69,6 +69,17 @@ button {
   margin: 0 auto;
   overflow: hidden;
   background: var(--bg);
+}
+
+/* 从主屏幕图标全屏打开：高度由 index.html 开头那段脚本量好放在 --stage 里（原因写在那里） */
+html.is-standalone,
+html.is-standalone body {
+  height: var(--stage, 100vh);
+}
+
+html.is-standalone .app {
+  bottom: auto;
+  height: var(--stage, 100vh);
 }
 
 /* 一屏一页，上下滑动吸附 */
