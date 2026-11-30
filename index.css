@@ -776,26 +776,27 @@ html.is-standalone .app {
   opacity: 0.6;
 }
 
-/* 结尾 */
+/* 结尾：字和爱心收小、沉到底部，屏幕中上那一大块留给烟花 */
 .ending {
   --hue: 350;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-end;
   text-align: center;
+  padding-bottom: calc(64px + var(--safe-bottom));
 }
 
 .ending-text {
   position: relative;
-  font-size: clamp(24px, 7vw, 32px);
-  letter-spacing: 0.1em;
+  font-size: clamp(18px, 5.2vw, 22px);
+  letter-spacing: 0.12em;
   line-height: 1.7;
 }
 
 .ending-heart {
   position: relative;
-  margin-top: 40px;
-  width: 84px;
-  height: 84px;
+  margin-top: 22px;
+  width: 64px;
+  height: 64px;
   border-radius: 50%;
   border: 1px solid rgba(244, 234, 221, 0.3);
   display: grid;
@@ -803,7 +804,7 @@ html.is-standalone .app {
 }
 
 .ending-heart svg {
-  width: 34px;
+  width: 26px;
   fill: var(--red);
   filter: drop-shadow(0 0 12px rgba(224, 105, 92, 0.8));
   animation: heartbeat 1.5s ease-in-out infinite;
@@ -818,7 +819,7 @@ html.is-standalone .app {
 
 .ending-tip {
   position: relative;
-  margin-top: 14px;
+  margin-top: 12px;
   font-family: var(--sans);
   font-size: 11px;
   letter-spacing: 0.2em;

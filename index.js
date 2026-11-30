@@ -4010,7 +4010,7 @@
 
     const auto = () => {
       const { w, h } = fx.size();
-      fx.firework(rand(w * 0.15, w * 0.85), rand(h * 0.12, h * 0.45));
+      fx.firework(rand(w * 0.15, w * 0.85), rand(h * 0.14, h * 0.42));
       timer = setTimeout(auto, rand(700, 1800));
     };
     ending.addEventListener('enter', () => {
