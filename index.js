@@ -75,7 +75,7 @@
   };
 
   // 照片、视频和歌都是加密存着的，路径不能直接当地址用：先交给 vault 解开，换回一个只在这一页里有效的地址
-  const vault = window.VAULT || { url: (path) => Promise.resolve(path), peek: (path) => path };
+  const vault = window.VAULT || { url: (path) => Promise.resolve(path), peek: (path) => path, progress: () => 1 };
   // 给图片或视频安上地址。已经解开的当场就安；解不开、或者文件根本不在，走它自己的 onerror
   const show = (node, path) => {
     const ready = vault.peek(path);
@@ -3202,10 +3202,12 @@
           img.onerror = () => { if (!video) node.missing = true; };
           show(img, cover);
         }
-        // 视频要整段取回来才能放，进这一年的时候就先去取
-        if (video && photo.src) vault.url(photo.src).catch(() => {});
         return node;
       });
+      // 视频要整段取回来才能放，进这一年的时候就先去取。一年里可能有好几段，排着队一段一段来：
+      // 一起取会互相抢网速，哪一段都到得晚。排在后面的被点开时，它自己会马上开始取，不用等前面的
+      nodes.filter((node) => node.video && node.photo.src)
+        .reduce((line, node) => line.then(() => vault.url(node.photo.src).catch(() => {})), Promise.resolve());
 
       // 时光倒流的读数：从这个月倒回到这一年（月）
       const now = new Date();
@@ -3272,10 +3274,18 @@
         const arrived = show(video, photo.src);
         media.appendChild(video);
         if (wait) media.appendChild(wait);
+        // 等的时候报一下到了多少
+        const tick = wait && setInterval(() => {
+          // 翻到别的星星去了，这一条就不用再报
+          if (!media.contains(wait)) { clearInterval(tick); return; }
+          const part = vault.progress(photo.src);
+          if (part > 0) wait.textContent = `这段视频正在路上… ${Math.round(part * 100)}%`;
+        }, 250);
         // 视频有自己的声音，播放时先把背景音乐停一下
         music.hold();
         video.play().catch(() => {});
         arrived.then(() => {
+          clearInterval(tick);
           if (wait) wait.remove();
           if (video.paused && media.contains(video)) video.play().catch(() => {});
         });

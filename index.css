@@ -1906,12 +1906,19 @@ html.is-standalone .app {
   color: rgba(238, 243, 255, 0.5);
 }
 
+/* 垫一块深色底：下面是视频的封面，封面亮的时候光靠字看不清 */
 .viewer-wait {
   position: absolute;
-  left: 0;
-  right: 0;
+  left: 50%;
   top: 50%;
-  transform: translateY(-50%);
+  width: max-content;
+  max-width: calc(100% - 32px);
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: rgba(5, 7, 15, 0.66);
+  color: rgba(238, 243, 255, 0.92);
+  font-variant-numeric: tabular-nums;
+  transform: translate(-50%, -50%);
   pointer-events: none;
 }
 

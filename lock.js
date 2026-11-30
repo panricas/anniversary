@@ -30,11 +30,30 @@
 
   // 密文不用钥匙也能先取。取到的先放着，解开一个扔一个
   const sealed = new Map();
+  // 每个密文到了多少（0–1）。视频有好几兆，页面上要告诉人还差多少
+  const got = new Map();
   const pull = (name) => {
     if (!sealed.has(name)) {
       const job = fetch(`./vault/${name}.bin`).then((res) => {
         if (!res.ok) throw new Error(`vault ${res.status}`);
-        return res.arrayBuffer();
+        const total = +res.headers.get('content-length');
+        // 不知道总长、或者路上被压缩过（长度对不上）的，就不报进度，整个等
+        if (!total || res.headers.get('content-encoding') || !res.body || !res.body.getReader) return res.arrayBuffer();
+        const reader = res.body.getReader();
+        const parts = [];
+        let size = 0;
+        const step = () => reader.read().then((chunk) => {
+          if (chunk.done) {
+            const whole = new Uint8Array(size);
+            parts.reduce((at, part) => (whole.set(part, at), at + part.length), 0);
+            return whole.buffer;
+          }
+          parts.push(chunk.value);
+          size += chunk.value.length;
+          got.set(name, Math.min(1, size / total));
+          return step();
+        });
+        return step();
       });
       job.catch(() => sealed.delete(name));
       sealed.set(name, job);
@@ -59,6 +78,8 @@
     return {
       // 已经解开的直接给地址，没有就给空串，不等
       peek: (path) => urls.get(path) || '',
+      // 这个文件取回来多少了（0–1）；还没开始取就是 0
+      progress: (path) => (urls.has(path) ? 1 : (files[path] && got.get(files[path][0])) || 0),
       url(path) {
         if (urls.has(path)) return Promise.resolve(urls.get(path));
         if (jobs.has(path)) return jobs.get(path);
