@@ -380,8 +380,8 @@ html.is-standalone .app {
   background: linear-gradient(rgba(17, 13, 12, 0.4), transparent 28%, transparent 42%, rgba(17, 13, 12, 0.92));
 }
 
-/* 横图铺满会被裁得太狠，改成虚化垫底 + 相框展示原图 */
-.moment.is-landscape .moment-img {
+/* 横图和 3:4 竖图铺满会被裁得太狠，改成虚化垫底 + 相框展示原图 */
+.moment.is-framed .moment-img {
   animation: none;
   filter: blur(22px) brightness(0.55);
   transform: scale(1.25);
@@ -398,6 +398,15 @@ html.is-standalone .app {
   opacity: 0;
   transform: translateY(60px) rotate(-10deg) scale(0.86);
   transition: opacity 0.9s ease, transform 1.2s var(--ease);
+}
+
+/* 竖图的相框窄一些、靠上一些，按屏高收着，别压到下面的字 */
+.moment.is-upright .moment-card {
+  top: calc(17% + var(--safe-top));
+  left: 0;
+  right: 0;
+  width: min(66%, calc(var(--stage, 100vh) * 0.3));
+  margin: 0 auto;
 }
 
 .moment.is-active .moment-card {

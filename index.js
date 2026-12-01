@@ -4343,9 +4343,11 @@
         const img = new Image();
         img.onload = () => {
           image.style.backgroundImage = `url("${img.src}")`;
-          // 横图铺满竖屏会被裁掉大半，改用相框展示
-          if (img.naturalWidth > img.naturalHeight * 1.1) {
-            page.classList.add('is-landscape');
+          // 只有比屏幕还瘦长的图才铺满；横图和手机拍的 3:4 竖图铺满会裁掉两边的人，改用相框展示
+          const ratio = img.naturalWidth / img.naturalHeight;
+          if (ratio > 0.62) {
+            page.classList.add('is-framed');
+            if (ratio < 1.1) page.classList.add('is-upright');
             const card = el('figure', 'moment-card');
             card.appendChild(img);
             if (album.length) {
