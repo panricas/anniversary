@@ -2817,8 +2817,16 @@
     const glow = (() => {
       const view = $('cockpitGlow');
       const still = cockpit.querySelector('.cockpit-lit');
-      const fallBack = () => {
-        if (!still.getAttribute('src')) still.src = still.dataset.src;
+      // 现算不了光的时候（拿不到 WebGL2、图还没到、手机把画布收回去了）就盖上那张不会动的受光图，舱里不至于一片黑；
+      // 现算的光一回来就把它撤掉，两层光不叠
+      let backup = null;
+      const fallBack = (on = true) => {
+        if (on === backup) return null;
+        backup = on;
+        if (on && !still.getAttribute('src')) still.src = still.dataset.src;
+        still.style.visibility = on ? '' : 'hidden';
+        // 被收回的画布不能留在舱上：有的浏览器把它画成一整片白
+        view.style.visibility = on ? 'hidden' : '';
         return null;
       };
       const LAMPS = 3;
@@ -2828,8 +2836,7 @@
       } catch (err) {}
       if (!gl || gl.getParameter(gl.MAX_TEXTURE_SIZE) < 4096) return fallBack();
 
-      const program = gl.createProgram();
-      [[gl.VERTEX_SHADER, `#version 300 es
+      const SOURCES = [[gl.VERTEX_SHADER, `#version 300 es
         in vec2 aCorner;
         out vec2 vUv;
         void main() {
@@ -2961,56 +2968,24 @@
           col = pow(1.0 - exp(-col * 2.0), vec3(0.72));
           // 透明度给 0：颜色是直接加到底下的画面上去的（光只会让东西更亮），不会把亮着的按键盖灰
           frag = vec4(col, 0.0);
-        }`]].forEach(([type, source]) => {
-        const shader = gl.createShader(type);
-        gl.shaderSource(shader, source);
-        gl.compileShader(shader);
-        gl.attachShader(program, shader);
-      });
-      gl.bindAttribLocation(program, 0, 'aCorner');
-      gl.linkProgram(program);
-      if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return fallBack();
-      gl.useProgram(program);
-      gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-      gl.enableVertexAttribArray(0);
-      gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-      gl.clearColor(0, 0, 0, 0);
-      const at = {};
-      ['uLamp', 'uGlow', 'uSweep', 'uEdge', 'uWindow', 'uCore', 'uForm', 'uSky', 'uFar'].forEach((name) => {
-        at[name] = gl.getUniformLocation(program, name);
-      });
-      gl.uniform1i(at.uForm, 0);
-      gl.uniform1i(at.uSky, 1);
-      gl.uniform1i(at.uFar, 2);
-      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-      gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+        }`]];
       const lamp = new Float32Array(LAMPS * 4);
       const shine = new Float32Array(LAMPS * 3);
       const band = new Float32Array(8);
       const win = new Float32Array(6);
-      let ready = 0;
+      // 两张图只取一次、远近只算一次，留着：手机把画布收回去再还回来时，用它们把贴图重新传上去
+      let sheet = null;
+      let pair = null;
+      let wide = 0;
+      let tall = 0;
+      let at = {};
+      // alive：当前这块画布上的程序建好了；broken：图坏了或传不上去，这台手机就一直用那张受光图
+      let alive = false;
+      let broken = false;
+      let sheetUp = false;
+      let depthUp = false;
       let lit = false;
-      // 两张图都到了才开始算；哪张出了岔子都退回那张不会动的受光图
-      const loaded = () => {
-        if (gl.getError()) {
-          ready = -9;
-          fallBack();
-        } else {
-          ready += 1;
-        }
-      };
-
-      const outside = gl.createTexture();
-      gl.activeTexture(gl.TEXTURE1);
-      gl.bindTexture(gl.TEXTURE_2D, outside);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-
-      const sheet = new Image();
-      sheet.onload = () => {
+      const upSheet = () => {
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, sheet);
@@ -3020,17 +2995,90 @@
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
         // 四格之间没有留缝，取样时往里收半个像素，别串到隔壁那格去
         gl.uniform2f(at.uEdge, 1 / sheet.naturalWidth, 1 / sheet.naturalHeight);
-        loaded();
+        if (gl.getError() && !gl.isContextLost()) broken = true;
+        else sheetUp = true;
       };
-      sheet.onerror = fallBack;
-      sheet.src = view.dataset.form;
+      const upDepth = () => {
+        gl.activeTexture(gl.TEXTURE2);
+        gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG16F, wide, tall, 0, gl.RG, gl.FLOAT, pair);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        if (gl.getError() && !gl.isContextLost()) broken = true;
+        else depthUp = true;
+      };
+      // 在当前这块画布上把程序、顶点、贴图都建一遍。第一次打开时建，画布被收回又还回来时再建
+      const build = () => {
+        sheetUp = depthUp = false;
+        const program = gl.createProgram();
+        SOURCES.forEach(([type, source]) => {
+          const shader = gl.createShader(type);
+          gl.shaderSource(shader, source);
+          gl.compileShader(shader);
+          gl.attachShader(program, shader);
+        });
+        gl.bindAttribLocation(program, 0, 'aCorner');
+        gl.linkProgram(program);
+        if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return false;
+        gl.useProgram(program);
+        gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+        gl.enableVertexAttribArray(0);
+        gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+        gl.clearColor(0, 0, 0, 0);
+        gl.viewport(0, 0, view.width, view.height);
+        at = {};
+        ['uLamp', 'uGlow', 'uSweep', 'uEdge', 'uWindow', 'uCore', 'uForm', 'uSky', 'uFar'].forEach((name) => {
+          at[name] = gl.getUniformLocation(program, name);
+        });
+        gl.uniform1i(at.uForm, 0);
+        gl.uniform1i(at.uSky, 1);
+        gl.uniform1i(at.uFar, 2);
+        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+        gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+        // 窗外此刻的样子：每帧传一次，带多级缩小图，好取糊的
+        gl.activeTexture(gl.TEXTURE1);
+        gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        if (sheet) upSheet();
+        if (pair) upDepth();
+        return true;
+      };
+      alive = build();
+      if (!alive) return fallBack();
+      // 手机内存吃紧、微信退到后台时，系统会把这块画布收回去：先拦下来（不拦就不还了），还回来时整个重建。
+      // 在这中间、或者一直没还回来，就由那张不会动的受光图顶着
+      view.addEventListener('webglcontextlost', (e) => {
+        e.preventDefault();
+        alive = false;
+        lit = false;
+        fallBack();
+      });
+      view.addEventListener('webglcontextrestored', () => {
+        alive = build();
+      });
+
+      const form = new Image();
+      form.onload = () => {
+        sheet = form;
+        if (alive) upSheet();
+      };
+      form.onerror = () => {
+        broken = true;
+      };
+      form.src = view.dataset.form;
 
       // 远近那张：每个像素前两个通道拼成一个数（4096 档，满档是 1.6 米），换算成米；第三个通道是玻璃上的灰。
       // 两样并排存进一张浮点贴图
       const depth = new Image();
       depth.onload = () => {
-        const wide = depth.naturalWidth;
-        const tall = depth.naturalHeight;
+        wide = depth.naturalWidth;
+        tall = depth.naturalHeight;
         const board = document.createElement('canvas');
         board.width = wide;
         board.height = tall;
@@ -3038,10 +3086,10 @@
         g.drawImage(depth, 0, 0);
         const raw = g.getImageData(0, 0, wide, tall).data;
         const metres = new Float32Array(wide * tall);
-        const pair = new Float32Array(wide * tall * 2);
+        const both = new Float32Array(wide * tall * 2);
         for (let i = 0; i < metres.length; i++) {
           metres[i] = (raw[i * 4] * 256 + raw[i * 4 + 1]) * (1.6 / 4095);
-          pair[i * 2 + 1] = raw[i * 4 + 2] / 255;
+          both[i * 2 + 1] = raw[i * 4 + 2] / 255;
         }
         // 窗的那部分没有远近（是 0）。舱的边上取样会掺进旁边的 0，所以把边上的远近往外抹两圈
         for (let round = 0; round < 2; round++) {
@@ -3057,24 +3105,20 @@
             }
           }
         }
-        gl.activeTexture(gl.TEXTURE2);
-        gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
-        for (let i = 0; i < metres.length; i++) pair[i * 2] = metres[i];
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG16F, wide, tall, 0, gl.RG, gl.FLOAT, pair);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        for (let i = 0; i < metres.length; i++) both[i * 2] = metres[i];
         board.width = board.height = 0;
-        loaded();
+        pair = both;
+        if (alive) upDepth();
       };
-      depth.onerror = fallBack;
+      depth.onerror = () => {
+        broken = true;
+      };
       depth.src = view.dataset.depth;
 
       const clear = () => {
         if (!lit) return;
         lit = false;
-        gl.clear(gl.COLOR_BUFFER_BIT);
+        if (alive) gl.clear(gl.COLOR_BUFFER_BIT);
       };
 
       return {
@@ -3082,7 +3126,7 @@
         resize(width, ratio) {
           view.width = Math.round(width * ratio);
           view.height = Math.round(width * ratio * 929 / 390);
-          gl.viewport(0, 0, view.width, view.height);
+          if (alive) gl.viewport(0, 0, view.width, view.height);
           lit = true;
           clear();
         },
@@ -3091,7 +3135,9 @@
         // lamps：[x, y, z, 软硬, 红, 绿, 蓝] 一盏一行，位置是舱里的米（x 向右、y 向上、z 向前，眼睛在原点），
         // 颜色已经乘上了亮度；多出来的不要，不够的补黑；sweeps：[红, 绿, 蓝, z] 最多两道，正扫过舱里的光带
         draw(scene, x, y, lamps, sweeps) {
-          if (ready < 2) return;
+          const ok = alive && !broken && sheetUp && depthUp && !gl.isContextLost();
+          fallBack(!ok);
+          if (!ok) return;
           gl.activeTexture(gl.TEXTURE1);
           gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, scene);
           gl.generateMipmap(gl.TEXTURE_2D);
