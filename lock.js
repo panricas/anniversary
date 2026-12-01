@@ -343,6 +343,163 @@
   const say = (words) => {
     note.textContent = words;
   };
+
+  // 门口先描一颗心。心放大成一圈虚线，她用指尖沿线描，描过的那段亮起来，每描够一成响一声更高的钟音；
+  // 描满九成，整圈点亮、响一串和弦，心缩回原位，密码框才出来。中途松手不清零，接着描就行
+  const SVG = 'http://www.w3.org/2000/svg';
+  const heart = lock.querySelector('.lock-heart');
+  const hint = $('lockHint');
+  // 手机要等她的手指离开屏幕那一下才肯放声音，所以第一笔还没松手时，路上的钟音是哑的
+  const awake = () => {
+    if (!AudioCtx) return;
+    try {
+      if (!ctx) ctx = window.SFX = new AudioCtx();
+      if (ctx.state === 'suspended') ctx.resume();
+    } catch (err) {}
+  };
+  const live = () => !!ctx && ctx.state === 'running';
+  // 安卓也一样：手指还没离开过屏幕时震动会被浏览器拦下来（还会报错），那时就不震
+  const buzz = (pattern) => {
+    const ua = navigator.userActivation;
+    if (navigator.vibrate && (!ua || ua.hasBeenActive)) navigator.vibrate(pattern);
+  };
+  const trace = (done) => {
+    const guide = heart.querySelector('.lock-trace-guide');
+    const spark = heart.querySelector('.lock-trace-spark');
+    const N = 120;
+    const length = guide.getTotalLength();
+    const dots = Array.from({ length: N }, (_, i) => {
+      const p = guide.getPointAtLength(length * i / N);
+      return [p.x, p.y];
+    });
+    // 每两颗相邻的点之间一小段线，粗细两层：底下一层晕开，上面一层是亮的芯
+    const pieces = ['.lock-trace-glow', '.lock-trace-ink'].map((sel) => {
+      const group = heart.querySelector(sel);
+      return dots.map(([x1, y1], i) => {
+        const [x2, y2] = dots[(i + 1) % N];
+        const piece = document.createElementNS(SVG, 'path');
+        piece.setAttribute('d', `M${x1.toFixed(2)} ${y1.toFixed(2)}L${x2.toFixed(2)} ${y2.toFixed(2)}`);
+        group.appendChild(piece);
+        return piece;
+      });
+    });
+    const lit = new Uint8Array(N);
+    const shown = new Uint8Array(N);
+    const paint = () => {
+      for (let i = 0; i < N; i++) {
+        const on = lit[i] && lit[(i + 1) % N] ? 1 : 0;
+        if (on === shown[i]) continue;
+        shown[i] = on;
+        pieces.forEach((row) => { row[i].style.opacity = on; });
+      }
+    };
+    // 一路往上走的五声音阶，描得越多音越高
+    const SCALE = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.66, 1318.51, 1567.98, 1760];
+    let count = 0;
+    let level = 0;
+    let last = null;
+    let finished = false;
+    let owed = false;
+    let pointer = null;
+    // 手指在屏幕上的位置换算成心的坐标（viewBox 120×112）。心在描的时候被放大了，按它此刻的实际大小算
+    const local = (e) => {
+      const r = heart.getBoundingClientRect();
+      const k = r.width / 120;
+      return [(e.clientX - r.left) / k, (e.clientY - r.top - (r.height - 112 * k) / 2) / k, k];
+    };
+    const mark = ([x, y, k]) => {
+      // 离线 28 个屏幕像素以内都算描到了：手指粗，线细
+      const reach = 28 / k;
+      const reach2 = reach * reach;
+      for (let i = 0; i < N; i++) {
+        if (lit[i]) continue;
+        const dx = dots[i][0] - x;
+        const dy = dots[i][1] - y;
+        if (dx * dx + dy * dy < reach2) {
+          lit[i] = 1;
+          count++;
+        }
+      }
+    };
+    const chord = () => bell([[523.25, 0, 0.08], [659.25, 0.12, 0.075], [783.99, 0.24, 0.075], [1046.5, 0.38, 0.085], [1318.51, 0.54, 0.06]]);
+    const finish = () => {
+      finished = true;
+      lit.fill(1);
+      count = N;
+      paint();
+      lock.classList.remove('is-touching');
+      lock.classList.add('is-drawn');
+      buzz([16, 60, 28]);
+      // 声音还没被允许（第一笔没松手就描完了）：等她松手那一下再响
+      if (live()) chord();
+      else owed = true;
+      setTimeout(() => {
+        lock.classList.remove('is-tracing');
+        lock.classList.add('is-traced');
+      }, 700);
+      setTimeout(done, 1250);
+    };
+    const move = (e) => {
+      if (finished || e.pointerId !== pointer) return;
+      const now = local(e);
+      // 手指一下划得远，中间补几个点，别漏掉一段
+      if (last) {
+        const steps = Math.min(24, Math.ceil(Math.hypot(now[0] - last[0], now[1] - last[1]) / 2));
+        for (let s = 1; s < steps; s++) {
+          mark([last[0] + (now[0] - last[0]) * s / steps, last[1] + (now[1] - last[1]) * s / steps, now[2]]);
+        }
+      }
+      mark(now);
+      last = now;
+      spark.setAttribute('transform', `translate(${now[0].toFixed(1)} ${now[1].toFixed(1)})`);
+      paint();
+      const reached = Math.floor(count / N * 10);
+      if (reached > level) {
+        level = reached;
+        if (live()) bell([[SCALE[Math.min(level, SCALE.length) - 1], 0, 0.05]]);
+        buzz(8);
+      }
+      if (count > 2) hint.textContent = '继续，沿着线画完一圈';
+      if (count >= N * 0.9) finish();
+    };
+    const down = (e) => {
+      if (finished || pointer !== null) return;
+      pointer = e.pointerId;
+      try { lock.setPointerCapture(pointer); } catch (err) {}
+      awake();
+      last = null;
+      lock.classList.add('is-touching');
+      move(e);
+    };
+    const up = (e) => {
+      if (e.pointerId !== pointer) return;
+      pointer = null;
+      last = null;
+      lock.classList.remove('is-touching');
+      awake();
+      if (owed) {
+        owed = false;
+        // resume 是异步的，等它真的转起来再响
+        const wait = ctx && ctx.state !== 'running' ? ctx.resume() : Promise.resolve();
+        wait.then(chord, () => {});
+      }
+      if (finished) {
+        lock.removeEventListener('pointerdown', down);
+        lock.removeEventListener('pointermove', move);
+        lock.removeEventListener('pointerup', up);
+        lock.removeEventListener('pointercancel', up);
+        lock.removeEventListener('touchmove', still);
+      }
+    };
+    // 微信里手指一拖整页会被拉下来，描心的时候不让它动
+    const still = (e) => { if (e.cancelable) e.preventDefault(); };
+    lock.addEventListener('pointerdown', down);
+    lock.addEventListener('pointermove', move);
+    lock.addEventListener('pointerup', up);
+    lock.addEventListener('pointercancel', up);
+    lock.addEventListener('touchmove', still, { passive: false });
+    lock.classList.add('is-tracing');
+  };
   const refuse = () => {
     say('不是这个，再想想');
     if (navigator.vibrate) navigator.vibrate([18, 60, 18]);
@@ -424,7 +581,8 @@
 
   // 这台手机一天之内开过门：直接用记下的钥匙。过期了、钥匙对不上（换过密码）就丢掉，重新问
   const kept = store.get();
-  const ask = () => lock.classList.add('is-ready');
+  // 要输密码时先描心，描完才出密码框；一天之内开过门、直接用记下的钥匙的，两步都不用
+  const ask = () => trace(() => lock.classList.add('is-ready'));
   if (!kept) {
     ask();
     return;

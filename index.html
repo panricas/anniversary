@@ -32,11 +32,11 @@
         ['resize', 'orientationchange', 'pageshow'].forEach((type) => window.addEventListener(type, fit));
       })();
     </script>
-    <link rel="stylesheet" href="./index.css?v=1796138015" />
+    <link rel="stylesheet" href="./index.css?v=1796139489" />
     <!-- 还在密码页的时候，就把开门后马上要用的东西取起来：页面的脚本、飞船驾驶舱的两张图、哥特体的字 -->
-    <link rel="preload" as="script" href="./index.js?v=1796138015" />
-    <link rel="preload" as="image" href="./art/cockpit-form.webp?v=1796138015" />
-    <link rel="preload" as="image" href="./art/cockpit-depth.webp?v=1796138015" />
+    <link rel="preload" as="script" href="./index.js?v=1796139489" />
+    <link rel="preload" as="image" href="./art/cockpit-form.webp?v=1796139489" />
+    <link rel="preload" as="image" href="./art/cockpit-depth.webp?v=1796139489" />
     <link rel="preload" as="font" type="font/ttf" href="./fonts/UnifrakturCook-Bold.ttf" crossorigin />
   </head>
   <body>
@@ -161,9 +161,9 @@
                外面那层是整个舱的姿态：比屏幕大一圈，拐弯时跟着侧倾，一路上晃，都由脚本每帧写 -->
           <div class="cockpit-rig" id="cockpitRig">
           <div class="cockpit-shell">
-            <img class="cockpit-body" src="./art/cockpit.webp?v=1796138015" alt="" decoding="async" />
-            <img class="cockpit-lit" data-src="./art/cockpit-lit.webp?v=1796138015" alt="" decoding="async" />
-            <canvas class="cockpit-glow" id="cockpitGlow" data-form="./art/cockpit-form.webp?v=1796138015" data-depth="./art/cockpit-depth.webp?v=1796138015"></canvas>
+            <img class="cockpit-body" src="./art/cockpit.webp?v=1796139489" alt="" decoding="async" />
+            <img class="cockpit-lit" data-src="./art/cockpit-lit.webp?v=1796139489" alt="" decoding="async" />
+            <canvas class="cockpit-glow" id="cockpitGlow" data-form="./art/cockpit-form.webp?v=1796139489" data-depth="./art/cockpit-depth.webp?v=1796139489"></canvas>
             <svg class="cockpit-read" viewBox="0 0 390 929" aria-hidden="true">
               <!-- 下面的坐标是按旧图（视线点 195,439、焦距 520）量的；现在的图视线点在 195,524、焦距 440，整组换算过去 -->
               <g transform="translate(195 524) scale(0.8462) translate(-195 -439)">
@@ -281,7 +281,16 @@
             <g transform="translate(60 22) scale(0.5)"><path style="animation-delay: 1.9s" d="M0-6Q.7-.7 6 0 .7.7 0 6-.7.7-6 0-.7-.7 0-6z" /></g>
           </g>
           <path class="lock-heart-hole" d="M60 40a9 9 0 0 1 5 16.500l3 15.500H52l3-15.500A9 9 0 0 1 60 40z" />
+          <!-- 门口先描一颗心：一圈虚线和一颗沿线跑的引路光点；她描到哪，哪一段就亮起来（亮的小段由 lock.js 沿虚线生成） -->
+          <g class="lock-trace">
+            <path class="lock-trace-guide" d="M60 104C24 78 8 58 8 36 8 20 20 8 35 8c10 0 19 5 25 14 6-9 15-14 25-14 15 0 27 12 27 28 0 22-16 42-52 68z" />
+            <path class="lock-trace-lead" pathLength="1" d="M60 104C24 78 8 58 8 36 8 20 20 8 35 8c10 0 19 5 25 14 6-9 15-14 25-14 15 0 27 12 27 28 0 22-16 42-52 68z" />
+            <g class="lock-trace-glow" filter="url(#lockSoft)"></g>
+            <g class="lock-trace-ink"></g>
+            <g class="lock-trace-spark"><circle class="is-blur" r="3.4" filter="url(#lockSpark)" /><circle r="1.6" /></g>
+          </g>
         </svg>
+        <p class="lock-hint" id="lockHint">用指尖沿着金线，画一颗心</p>
         <p class="lock-eyebrow">这里只为一个人打开</p>
         <div class="lock-form">
           <input class="lock-input" id="lockInput" type="tel" inputmode="numeric" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="32" placeholder="输入密码" aria-label="密码" />
@@ -292,7 +301,7 @@
     </div>
 
     <!-- 正文是加密的：lock.js 验过密码、解开之后，才由它去加载 index.js -->
-    <script src="./vault.js?v=1796138015"></script>
-    <script src="./lock.js?v=1796138015"></script>
+    <script src="./vault.js?v=1796139489"></script>
+    <script src="./lock.js?v=1796139489"></script>
   </body>
 </html>
