@@ -4003,8 +4003,9 @@
       ctx.font = LABEL;
       ctx.textBaseline = 'middle';
       // 星星一多，小字会叠在一起、压在别的星星上：离得近的先占位置，挨得太近的上下错开，
-      // 错开了还放不下的先淡掉，等星系转开了再亮回来。已经亮着的字优先留着，免得两行字来回抢
-      if (scene.stems) {
+      // 错开了还放不下的先淡掉，等星系转开了再亮回来。已经亮着的字优先留着，免得两行字来回抢。
+      // 爱心那一幕的字是居中挂在星星上下的：先放圈外那一边，放不下换到另一边
+      {
         const taken = [];
         for (const n of nodes) {
           if (n.front && n.grow) taken.push({ x0: n.sx - 10, x1: n.sx + 10, y: n.sy, half: 10, own: n });
@@ -4014,10 +4015,12 @@
         for (const n of nodes) if (queue.indexOf(n) < 0) n.slot = null;
         for (const n of queue) {
           if (!n.wide) n.wide = ctx.measureText(n.photo.title).width;
-          const x0 = n.sx > w * 0.6 ? n.sx - 17 - n.wide : n.sx + 17;
+          const x0 = scene.stems ? (n.sx > w * 0.6 ? n.sx - 17 - n.wide : n.sx + 17) : n.sx - n.wide / 2;
+          const out = (n.home[1] > pivot ? -1 : 1) * (Math.max(5, Math.min(10, 7.5 * Math.pow(n.depth, -0.7))) + 13);
           const fits = (dy) => taken.every((t) => t.own === n || x0 >= t.x1 + 5 || x0 + n.wide <= t.x0 - 5
             || Math.abs(n.sy + dy - t.y) >= t.half + 7);
-          const tries = n.slot === null ? [0, 14, -14] : [n.slot, 0, 14, -14];
+          const spots = scene.stems ? [0, 14, -14] : [out, -out];
+          const tries = n.slot === null ? spots : [n.slot].concat(spots);
           n.slot = null;
           for (const dy of tries) {
             if (!fits(dy)) continue;
@@ -4025,7 +4028,9 @@
             break;
           }
           if (n.slot !== null) {
-            n.nudge += (n.slot - n.nudge) * Math.min(1, 0.14 * step);
+            // 刚亮出来的字直接站到位，亮着的才慢慢挪过去
+            if (n.show < 0.05) n.nudge = n.slot;
+            else n.nudge += (n.slot - n.nudge) * Math.min(1, 0.14 * step);
             taken.push({ x0, x1: x0 + n.wide, y: n.sy + n.slot, half: 7, own: n });
           }
         }
@@ -4124,11 +4129,11 @@
 
         // 旁边的小字，靠右的星星把字放在左边，免得出屏；离得远的字淡一些。
         // 星星围着爱心挂一圈的那一幕，字放在圈外：上半圈的在星星上面，下半圈的在下面
-        const show = scene.stems ? n.show : 1;
+        const show = n.show;
         if (n.photo.title && show > 0.02) {
           const left = n.sx > w * 0.6;
           const side = scene.stems ? (left ? -1 : 1) * (r + 9) : 0;
-          const drop = scene.stems ? n.nudge : (n.home[1] > pivot ? -1 : 1) * (r + 13);
+          const drop = n.nudge;
           ctx.globalCompositeOperation = 'source-over';
           ctx.globalAlpha = show * n.grow * (n.seen ? 0.95 : 0.78) * Math.max(0.55, Math.min(1, 1.25 / n.depth));
           ctx.fillStyle = n.seen ? '#ffe9c4' : '#eef3ff';
