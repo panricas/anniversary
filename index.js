@@ -1829,6 +1829,12 @@
         lift: low + noise(i, 2) * high
       };
     };
+    // 盘面几乎是侧着看的，照片一多就全压在一条线上：超过 12 颗时，相邻的几颗分三层浮到盘面上方
+    const stack = (place) => (i, total, order) => {
+      const seat = place(i, total, order);
+      if (total > 12) seat.lift += ((i % 3) / 2 + (noise(i, 5) - 0.5) * 0.3) * Math.min(0.2, (total - 12) * 0.017);
+      return seat;
+    };
 
     // ① 恒星诞生的星云：一圈发光的气体围着中间的空腔，暗色的尘埃柱指向刚点亮的一小群新星
     const nebula = (order) => {
@@ -2149,7 +2155,7 @@
         rest: { yaw: 0.3, pitch: 0.36, dist: 1.2 }, tilt: [0.14, 1.2], dive: 1.4, spins: true, disc: PLANET.rout, ball: PLANET.ball, stems: true
       },
       hole: {
-        tip: '拖动环绕黑洞', make: hole, place: spiral(0.3, 0.18, 0.03, 0.02), pass: 'hole', swirl: 4.5,
+        tip: '拖动环绕黑洞', make: hole, place: stack(spiral(0.3, 0.18, 0.03, 0.02)), pass: 'hole', swirl: 4.5,
         rest: { pitch: 0.165, dist: 1.02 }, tilt: [0.07, 0.9], dive: 1.4, spins: true, disc: 0.95, ball: HOLE.ball, stems: true
       },
       binary: {
