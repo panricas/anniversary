@@ -311,7 +311,8 @@
   const bell = (notes) => {
     if (!AudioCtx) return;
     try {
-      if (!ctx) ctx = new AudioCtx();
+      // 这个播放器是在她的点按里建的，手机认它；开门以后交给 index.js 接着用，开场的粒子换形才出得了声
+      if (!ctx) ctx = window.SFX = new AudioCtx();
       if (ctx.state === 'suspended') ctx.resume();
       notes.forEach(([freq, delay, gain]) => {
         const at = ctx.currentTime + delay;
@@ -373,7 +374,6 @@
       // 微信里键盘收起后页面有时停在被顶上去的位置
       window.scrollTo(0, 0);
       open();
-      if (ctx) setTimeout(() => ctx.close(), 2400);
     }, (err) => {
       busy = false;
       lock.classList.remove('is-busy');

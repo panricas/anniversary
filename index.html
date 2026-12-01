@@ -32,11 +32,11 @@
         ['resize', 'orientationchange', 'pageshow'].forEach((type) => window.addEventListener(type, fit));
       })();
     </script>
-    <link rel="stylesheet" href="./index.css?v=1796095865" />
+    <link rel="stylesheet" href="./index.css?v=1796098160" />
     <!-- 还在密码页的时候，就把开门后马上要用的东西取起来：页面的脚本、飞船驾驶舱的两张图、哥特体的字 -->
-    <link rel="preload" as="script" href="./index.js?v=1796095865" />
-    <link rel="preload" as="image" href="./art/cockpit-form.webp?v=1796095865" />
-    <link rel="preload" as="image" href="./art/cockpit-depth.webp?v=1796095865" />
+    <link rel="preload" as="script" href="./index.js?v=1796098160" />
+    <link rel="preload" as="image" href="./art/cockpit-form.webp?v=1796098160" />
+    <link rel="preload" as="image" href="./art/cockpit-depth.webp?v=1796098160" />
     <link rel="preload" as="font" type="font/ttf" href="./fonts/UnifrakturCook-Bold.ttf" crossorigin />
   </head>
   <body>
@@ -161,9 +161,9 @@
                外面那层是整个舱的姿态：比屏幕大一圈，拐弯时跟着侧倾，一路上晃，都由脚本每帧写 -->
           <div class="cockpit-rig" id="cockpitRig">
           <div class="cockpit-shell">
-            <img class="cockpit-body" src="./art/cockpit.webp?v=1796095865" alt="" decoding="async" />
-            <img class="cockpit-lit" data-src="./art/cockpit-lit.webp?v=1796095865" alt="" decoding="async" />
-            <canvas class="cockpit-glow" id="cockpitGlow" data-form="./art/cockpit-form.webp?v=1796095865" data-depth="./art/cockpit-depth.webp?v=1796095865"></canvas>
+            <img class="cockpit-body" src="./art/cockpit.webp?v=1796098160" alt="" decoding="async" />
+            <img class="cockpit-lit" data-src="./art/cockpit-lit.webp?v=1796098160" alt="" decoding="async" />
+            <canvas class="cockpit-glow" id="cockpitGlow" data-form="./art/cockpit-form.webp?v=1796098160" data-depth="./art/cockpit-depth.webp?v=1796098160"></canvas>
             <svg class="cockpit-read" viewBox="0 0 390 929" aria-hidden="true">
               <!-- 下面的坐标是按旧图（视线点 195,439、焦距 520）量的；现在的图视线点在 195,524、焦距 440，整组换算过去 -->
               <g transform="translate(195 524) scale(0.8462) translate(-195 -439)">
@@ -233,7 +233,53 @@
       <form class="lock" id="lock" autocomplete="off" novalidate>
         <canvas class="lock-dust" id="lockDust"></canvas>
         <svg class="lock-heart" viewBox="0 0 120 112" aria-hidden="true">
+          <defs>
+            <linearGradient id="lockGold" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#fff3d6" />
+              <stop offset="0.42" stop-color="#d9b47a" />
+              <stop offset="1" stop-color="#f3a999" />
+            </linearGradient>
+            <radialGradient id="lockGlass" cx="0.36" cy="0.26" r="0.85">
+              <stop offset="0" stop-color="#ffd9c4" stop-opacity="0.42" />
+              <stop offset="0.5" stop-color="#e8a598" stop-opacity="0.14" />
+              <stop offset="1" stop-color="#d9b47a" stop-opacity="0.03" />
+            </radialGradient>
+            <filter id="lockSoft" x="-40%" y="-40%" width="180%" height="180%">
+              <feGaussianBlur stdDeviation="3.4" />
+            </filter>
+            <filter id="lockSpark" filterUnits="userSpaceOnUse" x="-10" y="-10" width="140" height="132">
+              <feGaussianBlur stdDeviation="1.6" />
+            </filter>
+          </defs>
+          <!-- 从里到外：一圈晕开的光、玻璃似的心身、内圈一串细珠、渐变的金边、绕着边跑的两道流光、几颗一闪一闪的星芒 -->
+          <path class="lock-heart-halo" filter="url(#lockSoft)" d="M60 104C24 78 8 58 8 36 8 20 20 8 35 8c10 0 19 5 25 14 6-9 15-14 25-14 15 0 27 12 27 28 0 22-16 42-52 68z" />
+          <path class="lock-heart-glass" d="M60 104C24 78 8 58 8 36 8 20 20 8 35 8c10 0 19 5 25 14 6-9 15-14 25-14 15 0 27 12 27 28 0 22-16 42-52 68z" />
+          <path class="lock-heart-beads" pathLength="100" transform="translate(60 57) scale(0.82) translate(-60 -57)" d="M60 104C24 78 8 58 8 36 8 20 20 8 35 8c10 0 19 5 25 14 6-9 15-14 25-14 15 0 27 12 27 28 0 22-16 42-52 68z" />
           <path class="lock-heart-line" pathLength="1" d="M60 104C24 78 8 58 8 36 8 20 20 8 35 8c10 0 19 5 25 14 6-9 15-14 25-14 15 0 27 12 27 28 0 22-16 42-52 68z" />
+          <g class="lock-heart-comets">
+            <path class="lock-heart-comet is-t1" pathLength="1" d="M60 104C24 78 8 58 8 36 8 20 20 8 35 8c10 0 19 5 25 14 6-9 15-14 25-14 15 0 27 12 27 28 0 22-16 42-52 68z" />
+            <path class="lock-heart-comet is-t2" pathLength="1" d="M60 104C24 78 8 58 8 36 8 20 20 8 35 8c10 0 19 5 25 14 6-9 15-14 25-14 15 0 27 12 27 28 0 22-16 42-52 68z" />
+            <path class="lock-heart-comet is-t3" pathLength="1" d="M60 104C24 78 8 58 8 36 8 20 20 8 35 8c10 0 19 5 25 14 6-9 15-14 25-14 15 0 27 12 27 28 0 22-16 42-52 68z" />
+            <path class="lock-heart-comet is-t4" pathLength="1" d="M60 104C24 78 8 58 8 36 8 20 20 8 35 8c10 0 19 5 25 14 6-9 15-14 25-14 15 0 27 12 27 28 0 22-16 42-52 68z" />
+            <path class="lock-heart-comet is-t5" pathLength="1" d="M60 104C24 78 8 58 8 36 8 20 20 8 35 8c10 0 19 5 25 14 6-9 15-14 25-14 15 0 27 12 27 28 0 22-16 42-52 68z" />
+            <path class="lock-heart-comet is-head" pathLength="1" filter="url(#lockSpark)" d="M60 104C24 78 8 58 8 36 8 20 20 8 35 8c10 0 19 5 25 14 6-9 15-14 25-14 15 0 27 12 27 28 0 22-16 42-52 68z" />
+            <path class="lock-heart-comet is-head" pathLength="1" d="M60 104C24 78 8 58 8 36 8 20 20 8 35 8c10 0 19 5 25 14 6-9 15-14 25-14 15 0 27 12 27 28 0 22-16 42-52 68z" />
+            <path class="lock-heart-comet is-t1 is-second" pathLength="1" d="M60 104C24 78 8 58 8 36 8 20 20 8 35 8c10 0 19 5 25 14 6-9 15-14 25-14 15 0 27 12 27 28 0 22-16 42-52 68z" />
+            <path class="lock-heart-comet is-t2 is-second" pathLength="1" d="M60 104C24 78 8 58 8 36 8 20 20 8 35 8c10 0 19 5 25 14 6-9 15-14 25-14 15 0 27 12 27 28 0 22-16 42-52 68z" />
+            <path class="lock-heart-comet is-t3 is-second" pathLength="1" d="M60 104C24 78 8 58 8 36 8 20 20 8 35 8c10 0 19 5 25 14 6-9 15-14 25-14 15 0 27 12 27 28 0 22-16 42-52 68z" />
+            <path class="lock-heart-comet is-t4 is-second" pathLength="1" d="M60 104C24 78 8 58 8 36 8 20 20 8 35 8c10 0 19 5 25 14 6-9 15-14 25-14 15 0 27 12 27 28 0 22-16 42-52 68z" />
+            <path class="lock-heart-comet is-t5 is-second" pathLength="1" d="M60 104C24 78 8 58 8 36 8 20 20 8 35 8c10 0 19 5 25 14 6-9 15-14 25-14 15 0 27 12 27 28 0 22-16 42-52 68z" />
+            <path class="lock-heart-comet is-head is-second" pathLength="1" filter="url(#lockSpark)" d="M60 104C24 78 8 58 8 36 8 20 20 8 35 8c10 0 19 5 25 14 6-9 15-14 25-14 15 0 27 12 27 28 0 22-16 42-52 68z" />
+            <path class="lock-heart-comet is-head is-second" pathLength="1" d="M60 104C24 78 8 58 8 36 8 20 20 8 35 8c10 0 19 5 25 14 6-9 15-14 25-14 15 0 27 12 27 28 0 22-16 42-52 68z" />
+          </g>
+          <g class="lock-heart-glints">
+            <g transform="translate(35 8) scale(1.15)"><path style="animation-delay: 0s" d="M0-6Q.7-.7 6 0 .7.7 0 6-.7.7-6 0-.7-.7 0-6z" /></g>
+            <g transform="translate(104.5 21) scale(0.8)"><path style="animation-delay: 1.3s" d="M0-6Q.7-.7 6 0 .7.7 0 6-.7.7-6 0-.7-.7 0-6z" /></g>
+            <g transform="translate(9 44) scale(0.62)"><path style="animation-delay: 2.4s" d="M0-6Q.7-.7 6 0 .7.7 0 6-.7.7-6 0-.7-.7 0-6z" /></g>
+            <g transform="translate(85 8) scale(0.55)"><path style="animation-delay: 3.1s" d="M0-6Q.7-.7 6 0 .7.7 0 6-.7.7-6 0-.7-.7 0-6z" /></g>
+            <g transform="translate(89 77) scale(0.72)"><path style="animation-delay: 0.7s" d="M0-6Q.7-.7 6 0 .7.7 0 6-.7.7-6 0-.7-.7 0-6z" /></g>
+            <g transform="translate(60 22) scale(0.5)"><path style="animation-delay: 1.9s" d="M0-6Q.7-.7 6 0 .7.7 0 6-.7.7-6 0-.7-.7 0-6z" /></g>
+          </g>
           <path class="lock-heart-hole" d="M60 40a9 9 0 0 1 5 16.500l3 15.500H52l3-15.500A9 9 0 0 1 60 40z" />
         </svg>
         <p class="lock-eyebrow">这里只为一个人打开</p>
@@ -246,7 +292,7 @@
     </div>
 
     <!-- 正文是加密的：lock.js 验过密码、解开之后，才由它去加载 index.js -->
-    <script src="./vault.js?v=1796095865"></script>
-    <script src="./lock.js?v=1796095865"></script>
+    <script src="./vault.js?v=1796098160"></script>
+    <script src="./lock.js?v=1796098160"></script>
   </body>
 </html>

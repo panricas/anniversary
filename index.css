@@ -1138,7 +1138,7 @@ html.is-standalone .app {
   content: "";
   position: absolute;
   left: 50%;
-  top: calc(11vh + var(--safe-top) - 104px);
+  top: calc(11vh + var(--safe-top) - 92px);
   width: 300px;
   height: 300px;
   margin-left: -150px;
@@ -1164,26 +1164,119 @@ html.is-standalone .app {
 .lock-heart {
   position: relative;
   flex: none;
-  width: 92px;
-  height: 86px;
+  width: 124px;
+  height: 116px;
   overflow: visible;
-  filter: drop-shadow(0 0 12px rgba(217, 180, 122, 0.5));
+  filter: drop-shadow(0 0 10px rgba(217, 180, 122, 0.45));
   transition: transform 1.1s var(--ease);
 }
 
+.lock-heart path {
+  fill: none;
+  stroke-linejoin: round;
+}
+
+/* 金边：一笔画出来，画完以后别的几层才跟着亮 */
 .lock-heart-line {
   fill: rgba(217, 180, 122, 0);
-  stroke: var(--gold);
-  stroke-width: 1.6;
-  stroke-linejoin: round;
-  stroke-dasharray: 1;
-  stroke-dashoffset: 1;
+  stroke: url(#lockGold);
+  stroke-width: 2.4;
+  /* 线头是圆的，画完时首尾在心尖上才接得严；空档留得比整圈长一点，没开始画时圆头不会先露出来 */
+  stroke-linecap: round;
+  stroke-dasharray: 1 1.2;
+  stroke-dashoffset: 1.1;
   animation: lock-draw 2s var(--ease) 0.2s forwards;
   transition: fill 0.7s ease;
 }
 
-.lock-heart-hole {
-  fill: var(--gold);
+.lock-heart-halo {
+  stroke: url(#lockGold);
+  stroke-width: 7;
+  opacity: 0.35;
+  animation: fade-in 1.2s ease 1.3s backwards, lock-halo 3.8s ease-in-out 2.5s infinite;
+}
+
+.lock-heart .lock-heart-glass {
+  fill: url(#lockGlass);
+  animation: fade-in 1.6s ease 1.3s backwards;
+}
+
+/* 内圈的细珠：线头是圆的、线段长度是零，画出来就是一颗颗小圆点 */
+.lock-heart-beads {
+  stroke: #ffe9c4;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-dasharray: 0 2.5;
+  opacity: 0.6;
+  animation: fade-in 1.4s ease 1.7s backwards;
+  transition: opacity 0.4s ease;
+}
+
+.lock-heart-comets {
+  animation: fade-in 1.2s ease 2.1s backwards;
+  transition: opacity 0.4s ease;
+}
+
+.lock-heart-comet {
+  stroke: #fff6e2;
+  animation: 5.6s linear infinite;
+}
+
+.lock-heart-comet.is-t1 {
+  stroke-width: 1.4;
+  stroke-dasharray: 0.3 0.7;
+  opacity: 0.08;
+  animation-name: lock-comet-1;
+}
+
+.lock-heart-comet.is-t2 {
+  stroke-width: 1.6;
+  stroke-dasharray: 0.21 0.79;
+  opacity: 0.1;
+  animation-name: lock-comet-2;
+}
+
+.lock-heart-comet.is-t3 {
+  stroke-width: 1.8;
+  stroke-dasharray: 0.13 0.87;
+  opacity: 0.14;
+  animation-name: lock-comet-3;
+}
+
+.lock-heart-comet.is-t4 {
+  stroke-width: 2.1;
+  stroke-dasharray: 0.07 0.93;
+  opacity: 0.2;
+  animation-name: lock-comet-4;
+}
+
+.lock-heart-comet.is-t5 {
+  stroke-width: 2.4;
+  stroke-dasharray: 0.03 0.97;
+  opacity: 0.34;
+  animation-name: lock-comet-5;
+}
+
+/* 彗星的头：一个长度是零、两头是圆的线段，就是一个亮点 */
+.lock-heart-comet.is-head {
+  stroke-width: 3.4;
+  stroke-linecap: round;
+  stroke-dasharray: 0 1;
+  animation-name: lock-comet-head;
+}
+
+.lock-heart-comet.is-second {
+  animation-delay: -2.8s;
+}
+
+.lock-heart .lock-heart-glints path {
+  fill: #fff8ea;
+  transform: scale(0);
+  animation: lock-glint 3.6s ease-in-out infinite;
+}
+
+.lock-heart .lock-heart-hole {
+  fill: url(#lockGold);
   animation: fade-in 1s ease 1.5s backwards;
   transition: opacity 0.5s ease;
 }
@@ -1201,7 +1294,9 @@ html.is-standalone .app {
   fill: rgba(217, 180, 122, 0.9);
 }
 
-.lock.is-open .lock-heart-hole {
+.lock.is-open .lock-heart-hole,
+.lock.is-open .lock-heart-comets,
+.lock.is-open .lock-heart-beads {
   opacity: 0;
 }
 
@@ -1339,6 +1434,47 @@ html.is-standalone .app {
 
 @keyframes lock-draw {
   to { stroke-dashoffset: 0; }
+}
+
+@keyframes lock-halo {
+  0%, 100% { opacity: 0.35; }
+  50% { opacity: 0.8; }
+}
+
+/* 流光绕一圈。五段长短不一的线叠成一条越往后越淡的尾巴，起点各自往后退一个身长，头才对得齐 */
+@keyframes lock-comet-1 {
+  from { stroke-dashoffset: 0.3; }
+  to { stroke-dashoffset: -0.7; }
+}
+
+@keyframes lock-comet-2 {
+  from { stroke-dashoffset: 0.21; }
+  to { stroke-dashoffset: -0.79; }
+}
+
+@keyframes lock-comet-3 {
+  from { stroke-dashoffset: 0.13; }
+  to { stroke-dashoffset: -0.87; }
+}
+
+@keyframes lock-comet-4 {
+  from { stroke-dashoffset: 0.07; }
+  to { stroke-dashoffset: -0.93; }
+}
+
+@keyframes lock-comet-5 {
+  from { stroke-dashoffset: 0.03; }
+  to { stroke-dashoffset: -0.97; }
+}
+
+@keyframes lock-comet-head {
+  from { stroke-dashoffset: 0; }
+  to { stroke-dashoffset: -1; }
+}
+
+@keyframes lock-glint {
+  0%, 58%, 100% { transform: scale(0) rotate(0deg); }
+  76% { transform: scale(1) rotate(45deg); }
 }
 
 @keyframes lock-breathe {

@@ -365,7 +365,8 @@
     const ready = () => {
       if (!AudioCtx) return false;
       if (!ctx) {
-        ctx = new AudioCtx();
+        // 密码页的「打开」是她亲手点的，那里建的播放器已经被手机放行，接着用它
+        ctx = window.SFX && window.SFX.state !== 'closed' ? window.SFX : new AudioCtx();
         const pre = ctx.createGain();
         pre.gain.value = 1 / 3;
         const ceiling = ctx.createWaveShaper();
@@ -536,6 +537,55 @@
       } catch (err) {}
     };
 
+    // 开场的粒子换形：先是一阵往上扬的风裹着碎碎的亮点（粒子飞起来），聚拢的时候落下几颗音，三个形各落各的。
+    // k 是音量：她要是一直不点，形会一轮一轮地换下去，第二轮起收小一些
+    const glitter = (delay, span, count, peak) => {
+      for (let i = 0; i < count; i++) chime(15 + Math.floor(Math.random() * 8), delay + rand(0, span), 0.7, peak * rand(0.5, 1), 0.9);
+    };
+    const gather = (k) => {
+      sweep(0, 1.1, 0.05 * k, 700, 3400, 0.7, 0.5);
+      glitter(0.1, 0.9, 6, 0.06 * k);
+    };
+    const SHAPE = [
+      // 爱心：两拨和弦像两下心跳，底下浮起一层暖垫
+      (k) => {
+        run([5, 8], 0.7, 0, 0.9, 0.16 * k, 0.5);
+        run([7, 10], 0.96, 0, 1.4, 0.18 * k, 0.6);
+        pad([0, 3, 7], 0.9, 2.2, 0.13 * k, 0.6);
+        chime(15, 1.24, 1.8, 0.14 * k, 0.9);
+      },
+      // 数字：一年一颗音，一级一级往上走
+      (k) => {
+        const steps = [5, 7, 8, 10, 12, 13, 15, 17, 18, 20].slice(0, Math.max(3, Math.min(10, years)));
+        steps.forEach((step, i) => chime(step, 0.55 + i * 0.13, 1.5, 0.22 * k, 0.8));
+        pluck(0, 0.55, 1.6, 0.14 * k, 0.5);
+      },
+      // 周年：竖琴从低到高刮上去，停在一个亮亮的和弦上
+      (k) => {
+        run([0, 3, 5, 7, 8, 10, 12, 15], 0.4, 0.055, 1.1, 0.14 * k, 0.5);
+        pad([3, 7, 10], 0.75, 2.4, 0.14 * k, 0.6);
+        chime(17, 0.95, 2, 0.16 * k, 0.9);
+        chime(20, 1.08, 2.2, 0.08 * k, 0.9);
+      }
+    ];
+    // 换形不是手指点出来的，和烟花一样只在声音已经开着的时候响：
+    // 刚输完密码进来的（播放器是密码页那一下点按建的）、微信里借到桥的，都算开着；
+    // 记住了钥匙直接进来、又没有桥可借的，要等她碰过屏幕才有声音，这是手机的规矩
+    const shape = (index, round) => {
+      try {
+        if (document.hidden || (!ctx && !window.SFX) || !ready() || ctx.state !== 'running') return;
+        const k = round ? 0.6 : 1;
+        gather(k);
+        SHAPE[index % SHAPE.length](k);
+      } catch (err) {}
+    };
+    // 微信里借它的桥把播放器叫醒，不用等她碰屏幕（背景音乐也是这么放起来的）
+    const stir = () => {
+      try { ready(); } catch (err) {}
+    };
+    if (window.WeixinJSBridge) window.WeixinJSBridge.invoke('getNetworkType', {}, stir);
+    else document.addEventListener('WeixinJSBridgeReady', () => window.WeixinJSBridge.invoke('getNetworkType', {}, stir), { once: true });
+
     // 穿越时的风声：一声拉长的「咻——」，和长震一起响，跟着同一条力度曲线走，越快越尖越响
     let engine = null;
     const quiet = () => {
@@ -652,7 +702,7 @@
       fire(node ? node.dataset.tap || 'tap' : 'soft', point, !e.target.closest('.haptic'));
     }, true);
 
-    return { fire, mount, rumble, hush, sky };
+    return { fire, mount, rumble, hush, sky, shape };
   })();
 
   const countUp = (node, target, duration) => {
@@ -1304,6 +1354,8 @@
     let free = false;
     let running = true;
     let shape = -1;
+    // 换过几回形了
+    let turns = 0;
     let timer = 0;
 
     if (data.her) {
@@ -1360,6 +1412,7 @@
 
     const morph = () => {
       shape = (shape + 1) % shapes.length;
+      feedback.shape(shape, turns++ >= shapes.length);
       const points = sample(shapes[shape]);
       if (points.length) {
         particles.forEach((p, i) => {
