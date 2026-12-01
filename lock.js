@@ -32,9 +32,15 @@
   const sealed = new Map();
   // 每个密文到了多少（0–1）。视频有好几兆，页面上要告诉人还差多少
   const got = new Map();
+  // 取回来过的。解开以后 sealed 里就没有它了，后台预取靠这个知道不用再取一遍
+  const had = new Set();
+  // 正在取的可以半路叫停：后台预取给她眼前要看的东西让路时用
+  const stops = new Map();
   const pull = (name) => {
     if (!sealed.has(name)) {
-      const job = fetch(`./vault/${name}.bin`).then((res) => {
+      const stop = window.AbortController ? new AbortController() : null;
+      if (stop) stops.set(name, stop);
+      const job = fetch(`./vault/${name}.bin`, stop ? { signal: stop.signal } : undefined).then((res) => {
         if (!res.ok) throw new Error(`vault ${res.status}`);
         const total = +res.headers.get('content-length');
         // 不知道总长、或者路上被压缩过（长度对不上）的，就不报进度，整个等
@@ -55,10 +61,80 @@
         });
         return step();
       });
-      job.catch(() => sealed.delete(name));
+      job.then(() => {
+        stops.delete(name);
+        had.add(name);
+      }, () => {
+        // 叫停以后可能马上又重新取了，那时这里登记的已经是新的一趟，别动它
+        if (sealed.get(name) !== job) return;
+        sealed.delete(name);
+        stops.delete(name);
+        got.delete(name);
+      });
       sealed.set(name, job);
     }
     return sealed.get(name);
+  };
+
+  // 后台预取。vault.js 里按「她会先看到哪个」排好了所有密文的名字和大小，密码页一打开就一个个往回取：
+  // 照片这样小的三个一起，视频这样大的一次只取一个。等她点开的时候，东西多半已经在手机里了。
+  // 页面来要地址的是她眼前就要看的，永远优先：这时后台不开新的，刚取了个头的大文件先停下把网速让出来，回头重取
+  const BIG = 1 << 20;
+  const line = ((meta && meta.warm) || []).map(([name, size]) => ({ name, size, tries: 0 }));
+  const flying = new Map();
+  // 页面正等着的：密文的名字 → 有几处在等
+  const front = new Map();
+  // 开门以前只能把密文取回来放着；开门以后换成「取回来顺手解开」
+  let fetchOne = (name) => pull(name);
+  // 开门以后，叫停一个文件时还要把它「正在解」的登记撤掉
+  let halted = () => {};
+  const feed = () => {
+    while (!front.size && line.length) {
+      const item = line[0];
+      if (had.has(item.name) || sealed.has(item.name)) {
+        line.shift();
+        continue;
+      }
+      const heavy = item.size >= BIG || Array.from(flying.values()).some((other) => other.size >= BIG);
+      if (flying.size >= (heavy ? 1 : 3)) return;
+      line.shift();
+      flying.set(item.name, item);
+      const trip = item.trip = {};
+      fetchOne(item.name).then(() => true, () => false).then((ok) => {
+        // 这一趟被叫停了：它已经排回队伍最前面，说不定都重新出发了
+        if (item.trip !== trip) return;
+        flying.delete(item.name);
+        // 网络闪了一下：过几秒排到队尾再试，试三回还不行就留给她点开的时候再取
+        if (!ok && ++item.tries < 3) {
+          setTimeout(() => {
+            line.push(item);
+            feed();
+          }, 4000);
+        }
+        feed();
+      });
+    }
+  };
+  const hold = (name) => {
+    front.set(name, (front.get(name) || 0) + 1);
+    flying.forEach((item, other) => {
+      // 小的、快取完的、页面自己也在等的，都让它取完
+      if (item.size < BIG || front.has(other) || (got.get(other) || 0) > 0.7 || !stops.has(other)) return;
+      item.trip = null;
+      flying.delete(other);
+      line.unshift(item);
+      sealed.delete(other);
+      got.delete(other);
+      halted(other);
+      stops.get(other).abort();
+      stops.delete(other);
+    });
+  };
+  const release = (name) => {
+    const left = (front.get(name) || 1) - 1;
+    if (left) front.set(name, left);
+    else front.delete(name);
+    feed();
   };
   const unseal = (key, name) => pull(name).then((buf) => subtle.decrypt(
     { name: 'AES-GCM', iv: new Uint8Array(buf, 0, 12) }, key, new Uint8Array(buf, 12)
@@ -71,32 +147,68 @@
   // files：原来的路径 → [密文的名字, 类型]，歌是 [名字, 类型, 明文的地址]。解开的东西只活在这一页里，地址别处打不开
   const vault = (key, files) => {
     const urls = new Map();
+    // 密文的名字 → 原来的路径。两处用了同一张照片的，密文只有一份，解开一次两处都能用
+    const paths = {};
+    const twins = {};
     Object.keys(files).forEach((path) => {
+      const name = files[path][0];
       if (files[path][2]) urls.set(path, `./${files[path][2]}`);
+      else if (paths[name]) (twins[name] = twins[name] || []).push(path);
+      else paths[name] = path;
     });
     const jobs = new Map();
+    // 取回来、解开、换成一个地址。同一个文件同时只做一趟
+    const fill = (asked) => {
+      if (urls.has(asked)) return Promise.resolve(urls.get(asked));
+      const file = files[asked];
+      if (!file) return Promise.reject(new Error(`not in vault: ${asked}`));
+      const path = paths[file[0]];
+      if (jobs.has(path)) return jobs.get(path);
+      const job = unseal(key, file[0]).then((plain) => {
+        const url = URL.createObjectURL(new Blob([plain], { type: file[1] }));
+        [path].concat(twins[file[0]] || []).forEach((each) => urls.set(each, url));
+        jobs.delete(path);
+        sealed.delete(file[0]);
+        return url;
+      }, (err) => {
+        if (jobs.get(path) === job) jobs.delete(path);
+        throw err;
+      });
+      jobs.set(path, job);
+      return job;
+    };
+    const settle = (name) => {
+      if (paths[name]) fill(paths[name]).catch(() => {});
+    };
+    halted = (name) => jobs.delete(paths[name]);
+    fetchOne = (name) => (paths[name] ? fill(paths[name]) : Promise.resolve());
+    // 开门前已经取回来放着的、正取到一半的，都接着解开
+    had.forEach(settle);
+    flying.forEach((item, name) => settle(name));
     return {
       // 已经解开的直接给地址，没有就给空串，不等
       peek: (path) => urls.get(path) || '',
       // 这个文件取回来多少了（0–1）；还没开始取就是 0
       progress: (path) => (urls.has(path) ? 1 : (files[path] && got.get(files[path][0])) || 0),
+      // 页面来要地址：后台给它让路，等它到了再接着取别的
       url(path) {
         if (urls.has(path)) return Promise.resolve(urls.get(path));
-        if (jobs.has(path)) return jobs.get(path);
         const file = files[path];
         if (!file) return Promise.reject(new Error(`not in vault: ${path}`));
-        const job = unseal(key, file[0]).then((plain) => {
-          const url = URL.createObjectURL(new Blob([plain], { type: file[1] }));
-          urls.set(path, url);
-          jobs.delete(path);
-          sealed.delete(file[0]);
-          return url;
-        }, (err) => {
-          jobs.delete(path);
-          throw err;
-        });
-        jobs.set(path, job);
+        hold(file[0]);
+        const job = fill(path);
+        const done = () => release(file[0]);
+        job.then(done, done);
         return job;
+      },
+      // 这些是接下来最可能被点开的（翻到了这一年、进了这一年的相册）：排到后台队伍的最前面
+      warm(list) {
+        const names = list.map((path) => files[path] && files[path][0]);
+        const picked = line.filter((item) => names.includes(item.name))
+          .sort((a, b) => names.indexOf(a.name) - names.indexOf(b.name));
+        picked.forEach((item) => line.splice(line.indexOf(item), 1));
+        line.unshift(...picked);
+        feed();
       }
     };
   };
@@ -293,6 +405,8 @@
 
   // 门还没开就把正文的密文拉回来，开门以后少等一会儿
   pull(meta.data).catch(() => {});
+  // 照片和视频的密文也现在就开始往回取，她输密码的这一会儿不白等
+  feed();
   // 背景音乐也不等开门：播放器现在就建好开始取歌，开门后 index.js 接着用它。出声仍然要等她碰一下屏幕
   if (meta.bgm) {
     try {

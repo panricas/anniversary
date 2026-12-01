@@ -67,6 +67,7 @@
   const backOut = (t) => 1 + 2.7 * Math.pow(t - 1, 3) + 1.7 * Math.pow(t - 1, 2);
 
   // 时间线某个节点的相册；没单独配相册时，就用这个节点自己的那张照片
+  const VIDEO = /\.(mp4|mov|m4v|webm)(\?.*)?$/i;
   const albumOf = (item) => {
     if (item.album && item.album.length) {
       return item.album.map((entry) => (typeof entry === 'string' ? { src: entry } : entry));
@@ -75,7 +76,7 @@
   };
 
   // 照片、视频和歌都是加密存着的，路径不能直接当地址用：先交给 vault 解开，换回一个只在这一页里有效的地址
-  const vault = window.VAULT || { url: (path) => Promise.resolve(path), peek: (path) => path, progress: () => 1 };
+  const vault = window.VAULT || { url: (path) => Promise.resolve(path), peek: (path) => path, progress: () => 1, warm: () => {} };
   // 给图片或视频安上地址。已经解开的当场就安；解不开、或者文件根本不在，走它自己的 onerror
   const show = (node, path) => {
     const ready = vault.peek(path);
@@ -1447,7 +1448,6 @@
     // 舱绕着视线正对的那一点放大了多少（和样式里 .cockpit-rig 的是同一个数）：多出来的一圈留给侧倾和晃动
     const ZOOM = 1.1;
     const RAD = Math.PI / 180;
-    const VIDEO = /\.(mp4|mov|m4v|webm)(\?.*)?$/i;
     const LABEL = '11px -apple-system, "PingFang SC", "Helvetica Neue", sans-serif';
     // 镜头绕着这一年的那一幕转：yaw 是绕到哪一边，pitch 是俯视的角度，都是弧度
     const cam = { yaw: 0, pitch: 0.62, vyaw: 0, vpitch: 0, target: null };
@@ -3204,10 +3204,9 @@
         }
         return node;
       });
-      // 视频要整段取回来才能放，进这一年的时候就先去取。一年里可能有好几段，排着队一段一段来：
-      // 一起取会互相抢网速，哪一段都到得晚。排在后面的被点开时，它自己会马上开始取，不用等前面的
-      nodes.filter((node) => node.video && node.photo.src)
-        .reduce((line, node) => line.then(() => vault.url(node.photo.src).catch(() => {})), Promise.resolve());
+      // 视频要整段取回来才能放。多半在翻到这一年之前后台就取好了；还没取完的，进来这一下把它们排到后台队伍最前面，
+      // 一段一段来（一起取会互相抢网速，哪一段都到得晚）。被点开的那一段自己会马上开始取，别的给它让路
+      vault.warm(nodes.filter((node) => node.video && node.photo.src).map((node) => node.photo.src));
 
       // 时光倒流的读数：从这个月倒回到这一年（月）
       const now = new Date();
@@ -4280,6 +4279,12 @@
       }
       page.appendChild(body);
       if (item.song && album.length) page.addEventListener('enter', () => music.prime(item.song));
+      // 翻到这一年，就把这一年相册里的东西排到后台预取的最前面：先照片和视频封面，再视频
+      page.addEventListener('enter', () => {
+        const clip = (entry) => entry.type === 'video' || VIDEO.test(entry.src || '');
+        vault.warm(album.map((entry) => (clip(entry) ? entry.poster : entry.src))
+          .concat(album.filter(clip).map((entry) => entry.src)).filter(Boolean));
+      });
 
       if (item.photo) {
         const img = new Image();
