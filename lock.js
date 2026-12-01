@@ -1,11 +1,13 @@
 // 门锁。照片、视频和所有的字都加密放在 vault/ 里（每个文件 = 12 字节 IV + AES-256-GCM 密文），
-// 钥匙由密码算出来（PBKDF2-SHA256）。密码对了才解得开正文，解开后把钥匙记在这台手机上，下次不用再输。
+// 钥匙由密码算出来（PBKDF2-SHA256）。密码对了才解得开正文，解开后把钥匙记在这台手机上，一天之内不用再输。
 // 正文解开以后才加载 index.js；它要用哪张照片、哪首歌，就拿路径来问 window.VAULT 要地址。
 // 歌不是私人的东西，不加密，放在 tune/ 里：加密的文件得整个取回来才能解，歌那么大，网慢的时候要等很久才出声
 (function () {
   const meta = window.VAULT_META;
   const stamp = (/\?v=\d+/.exec((document.currentScript || {}).src || '') || [''])[0];
   const KEEP = 'anniversary:key';
+  // 输对一次密码管多久。从输对的那一刻算起，中间再打开不会顺延
+  const LAST = 24 * 3600 * 1000;
   const $ = (id) => document.getElementById(id);
   const lock = $('lock');
   const input = $('lockInput');
@@ -223,12 +225,13 @@
 
   // 拿钥匙开门。密码不对时正文的校验过不了，抛 WRONG；网络的问题原样抛出去
   const WRONG = new Error('wrong');
-  const enter = (raw) => Promise.all([subtle.importKey('raw', raw, 'AES-GCM', false, ['decrypt']), pull(meta.data)])
+  // fresh：这把钥匙是刚输密码算出来的。只有这时才记下来（连同时刻）；拿记着的钥匙进来的不重记，期限才不会越用越长
+  const enter = (raw, fresh) => Promise.all([subtle.importKey('raw', raw, 'AES-GCM', false, ['decrypt']), pull(meta.data)])
     .then(([key]) => unseal(key, meta.data).then((plain) => {
       const book = JSON.parse(new TextDecoder().decode(plain));
       window.ANNIVERSARY = book.data;
       window.VAULT = vault(key, book.files);
-      store.set(text(raw));
+      if (fresh) store.set(`${Date.now()}:${text(raw)}`);
       return script(`./index.js${stamp}`);
     }, () => { throw WRONG; }));
 
@@ -369,7 +372,7 @@
     say('');
     lock.classList.add('is-busy');
     go.firstElementChild.textContent = '稍等';
-    derive(password).then(enter).then(() => {
+    derive(password).then((raw) => enter(raw, true)).then(() => {
       input.blur();
       // 微信里键盘收起后页面有时停在被顶上去的位置
       window.scrollTo(0, 0);
@@ -419,15 +422,18 @@
     } catch (err) {}
   }
 
-  // 这台手机开过门：直接用记下的钥匙。钥匙对不上（换过密码）就丢掉，重新问
+  // 这台手机一天之内开过门：直接用记下的钥匙。过期了、钥匙对不上（换过密码）就丢掉，重新问
   const kept = store.get();
   const ask = () => lock.classList.add('is-ready');
   if (!kept) {
     ask();
     return;
   }
+  // 记的是「时刻:钥匙」。没带时刻的是以前记的，也算过期；时刻比现在还晚（手机的钟被往回拨过）同样不认
+  const [at, key] = kept.split(':');
+  const age = Date.now() - at;
   let raw = null;
-  try { raw = bytes(kept); } catch (err) {}
+  try { raw = key && age >= 0 && age < LAST ? bytes(key) : null; } catch (err) {}
   if (!raw || raw.length !== 32) {
     store.set(null);
     ask();
