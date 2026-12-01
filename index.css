@@ -2186,6 +2186,7 @@ html.is-standalone .app {
   align-items: center;
   justify-content: center;
   min-height: 160px;
+  overflow: hidden;
   background: #05070f;
 }
 
@@ -2205,6 +2206,21 @@ html.is-standalone .app {
   text-align: center;
   word-break: break-all;
   color: rgba(238, 243, 255, 0.5);
+}
+
+/* 原图还在路上：垫着的是放大的小图，糊一点就不显得是马赛克 */
+.viewer-media img.is-loading {
+  filter: blur(6px) brightness(0.85);
+  transform: scale(1.02);
+}
+
+.viewer-media img {
+  transition: filter 0.5s ease, transform 0.5s ease;
+}
+
+.viewer-wait.is-retry {
+  pointer-events: auto;
+  cursor: pointer;
 }
 
 /* 垫一块深色底：下面是视频的封面，封面亮的时候光靠字看不清 */

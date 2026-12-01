@@ -190,6 +190,8 @@
     return {
       // 已经解开的直接给地址，没有就给空串，不等
       peek: (path) => urls.get(path) || '',
+      // 有没有这个文件（比如某张照片有没有小图）
+      has: (path) => !!files[path],
       // 这个文件取回来多少了（0–1）；还没开始取就是 0
       progress: (path) => (urls.has(path) ? 1 : (files[path] && got.get(files[path][0])) || 0),
       // 页面来要地址：后台给它让路，等它到了再接着取别的
@@ -198,7 +200,12 @@
         const file = files[path];
         if (!file) return Promise.reject(new Error(`not in vault: ${path}`));
         hold(file[0]);
-        const job = fill(path);
+        // 手机网络抖一下，取到一半断了：隔一会儿自己再取，试三回。不是这样的话她看到的就是一张一直空着的图
+        const attempt = (left) => fill(path).catch((err) => {
+          if (!left) throw err;
+          return new Promise((wake) => setTimeout(wake, (4 - left) * 1500)).then(() => attempt(left - 1));
+        });
+        const job = attempt(3);
         const done = () => release(file[0]);
         job.then(done, done);
         return job;
@@ -209,6 +216,18 @@
         const picked = line.filter((item) => names.includes(item.name))
           .sort((a, b) => names.indexOf(a.name) - names.indexOf(b.name));
         picked.forEach((item) => line.splice(line.indexOf(item), 1));
+        // 正在取的大文件（多半是别的年份的视频）不在这一批里、又刚取了个头的：先停下排回去，把网速让给这一批
+        flying.forEach((item, other) => {
+          if (item.size < BIG || names.includes(other) || front.has(other) || (got.get(other) || 0) > 0.5 || !stops.has(other)) return;
+          item.trip = null;
+          flying.delete(other);
+          line.unshift(item);
+          sealed.delete(other);
+          got.delete(other);
+          halted(other);
+          stops.get(other).abort();
+          stops.delete(other);
+        });
         line.unshift(...picked);
         feed();
       }

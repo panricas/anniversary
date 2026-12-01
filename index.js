@@ -76,7 +76,9 @@
   };
 
   // 照片、视频和歌都是加密存着的，路径不能直接当地址用：先交给 vault 解开，换回一个只在这一页里有效的地址
-  const vault = window.VAULT || { url: (path) => Promise.resolve(path), peek: (path) => path, progress: () => 1, warm: () => {} };
+  const vault = window.VAULT || { url: (path) => Promise.resolve(path), peek: (path) => path, progress: () => 1, warm: () => {}, has: () => false };
+  // 这张照片的小图（240 像素）在不在：星星里的小圆图、大图到之前先垫着的都用它
+  const thumbOf = (path) => (path && vault.has(`thumb:${path}`) ? `thumb:${path}` : '');
   // 给图片或视频安上地址。已经解开的当场就安；解不开、或者文件根本不在，走它自己的 onerror
   const show = (node, path) => {
     const ready = vault.peek(path);
@@ -3299,19 +3301,27 @@
         const cover = video ? photo.poster : photo.src;
         if (cover) {
           const img = new Image();
+          let tries = 0;
           img.onload = () => {
             node.thumb = makeThumb(img);
             // 视频的封面是从片子里截的一帧，长宽和片子一样
             node.ratio = img.naturalWidth / img.naturalHeight;
           };
-          img.onerror = () => { if (!video) node.missing = true; };
-          show(img, cover);
+          // 真没有这个文件才算缺；网络没通的，隔一会儿再取（vault 自己已经重试过几回了）
+          img.onerror = () => {
+            if (!vault.has(cover)) {
+              if (!video) node.missing = true;
+            } else if (tries++ < 4) setTimeout(() => show(img, thumbOf(cover) || cover), 8000);
+          };
+          show(img, thumbOf(cover) || cover);
         }
         return node;
       });
       // 视频要整段取回来才能放。多半在翻到这一年之前后台就取好了；还没取完的，进来这一下把它们排到后台队伍最前面，
       // 一段一段来（一起取会互相抢网速，哪一段都到得晚）。被点开的那一段自己会马上开始取，别的给它让路
-      vault.warm(nodes.filter((node) => node.video && node.photo.src).map((node) => node.photo.src));
+      // 照片的原图和视频封面排在视频前面：点开一张照片比点开视频常见得多，原图一张几百 KB，很快就齐了
+      vault.warm(nodes.map((node) => (node.video ? node.photo.poster : node.photo.src))
+        .concat(nodes.filter((node) => node.video).map((node) => node.photo.src)).filter(Boolean));
 
       // 时光倒流的读数：从这个月倒回到这一年（月）
       const now = new Date();
@@ -3358,7 +3368,7 @@
       const media = $('viewerMedia');
       const empty = () => {
         media.textContent = '';
-        media.appendChild(el('p', 'viewer-empty', photo.src ? `待放${node.video ? '视频' : '照片'} ${photo.src}` : '未设置照片'));
+        media.appendChild(el('p', 'viewer-empty', `这里还没放${node.video ? '视频' : '照片'}`));
       };
       media.textContent = '';
       if (node.missing) {
@@ -3371,7 +3381,11 @@
         video.preload = 'metadata';
         // 片子到之前先按封面的长宽占好位置，到了不会跳一下
         if (node.ratio) video.style.aspectRatio = node.ratio;
-        if (photo.poster) vault.url(photo.poster).then((url) => { video.poster = url; }, () => {});
+        if (photo.poster) {
+          const quick = vault.peek(photo.poster) || vault.peek(thumbOf(photo.poster));
+          if (quick) video.poster = quick;
+          vault.url(photo.poster).then((url) => { video.poster = url; }, () => {});
+        }
         video.onerror = empty;
         // 已经取回来的趁这一下点按直接播；还在路上的先说一声，到了再播
         const wait = vault.peek(photo.src) ? null : el('p', 'viewer-empty viewer-wait', '这段视频正在路上，稍等一下…');
@@ -3397,9 +3411,42 @@
         const img = el('img');
         img.alt = photo.title || '';
         if (node.ratio) img.style.aspectRatio = node.ratio;
-        img.onerror = empty;
-        show(img, photo.src);
-        media.appendChild(img);
+        const full = vault.peek(photo.src);
+        if (full || !vault.has(photo.src)) {
+          img.onerror = empty;
+          show(img, photo.src);
+          media.appendChild(img);
+        } else {
+          // 原图还在路上：先把小图放大垫着（糊一点），原图一到就换上
+          img.classList.add('is-loading');
+          const small = thumbOf(photo.src);
+          if (small) show(img, small);
+          media.appendChild(img);
+          const wait = el('p', 'viewer-empty viewer-wait', '照片正在路上…');
+          media.appendChild(wait);
+          const tick = setInterval(() => {
+            if (!media.contains(wait)) { clearInterval(tick); return; }
+            const part = vault.progress(photo.src);
+            if (part > 0 && part < 1) wait.textContent = `照片正在路上… ${Math.round(part * 100)}%`;
+          }, 250);
+          vault.url(photo.src).then((url) => {
+            clearInterval(tick);
+            if (!media.contains(img)) return;
+            img.src = url;
+            img.classList.remove('is-loading');
+            wait.remove();
+          }, () => {
+            clearInterval(tick);
+            if (!media.contains(wait)) return;
+            wait.textContent = '网络不太顺，轻点这里再试一次';
+            wait.classList.add('is-retry');
+            wait.dataset.tap = 'tap';
+            wait.addEventListener('click', (e) => {
+              e.stopPropagation();
+              view(current, { x: 0, y: 0 });
+            });
+          });
+        }
       }
 
       $('viewerIndex').textContent = `${pad(current + 1)} / ${pad(nodes.length)}`;
@@ -4432,7 +4479,11 @@
           }
         };
         // 照片缺失时标出期望的文件路径
-        img.onerror = () => page.appendChild(el('p', 'moment-missing', `待放照片 ${item.photo}`));
+        let tries = 0;
+        img.onerror = () => {
+          if (vault.has(item.photo) && tries++ < 4) setTimeout(() => show(img, item.photo), 6000);
+          else if (!vault.has(item.photo)) page.appendChild(el('p', 'moment-missing', '这一年的照片还没放进来'));
+        };
         show(img, item.photo);
       }
       pages.insertBefore(page, before);
@@ -4448,7 +4499,9 @@
     });
     return {
       open(src, caption) {
-        $('lightboxImg').src = vault.peek(src) || src;
+        const img = $('lightboxImg');
+        img.removeAttribute('src');
+        show(img, src);
         $('lightboxCaption').textContent = caption || '';
         box.hidden = false;
       }
