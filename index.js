@@ -138,7 +138,6 @@
     };
     const mount = () => {
       app.querySelectorAll('button, [data-tap]').forEach((node) => touchable(node));
-      touchable($('deck'));
       touchable($('ending'));
       touchable($('viewer'), 'under');
       touchable($('cosmos'), $('cosmosCanvas'));
@@ -688,11 +687,10 @@
     }
 
     // 所有按钮统一在这里响应；放在捕获阶段，按钮自己拦了冒泡也照样有反馈。
-    // 照片堆和星空里的星星是手势判定出来的点按，由它们自己调 fire
+    // 星空里的星星是手势判定出来的点按，由它自己调 fire
     app.addEventListener('click', (e) => {
       // 开关被补点的那一下不是用户的点按
       if (e.target.matches('.haptic input')) return;
-      if (e.target.closest('#deck')) return;
       const node = e.target.closest('button, [data-tap]');
       if (!node && !e.target.closest('.pages')) return;
       let point = localPoint(e);
@@ -4412,7 +4410,7 @@
   // 时间线：每个节点一整屏，点「这一年的相册」进入星空
   const renderMoments = () => {
     const items = data.timeline || [];
-    const before = $('deckPage');
+    const before = $('numbersPage');
     items.forEach((item, i) => {
       const page = el('section', 'page moment');
       page.style.setProperty('--hue', (i * 47 + 340) % 360);
@@ -4488,136 +4486,6 @@
       }
       pages.insertBefore(page, before);
     });
-  };
-
-  // 大图查看
-  const lightbox = (() => {
-    const box = $('lightbox');
-    box.addEventListener('click', (e) => {
-      e.stopPropagation();
-      later(() => { box.hidden = true; });
-    });
-    return {
-      open(src, caption) {
-        const img = $('lightboxImg');
-        img.removeAttribute('src');
-        show(img, src);
-        $('lightboxCaption').textContent = caption || '';
-        box.hidden = false;
-      }
-    };
-  })();
-
-  // 照片堆：左右滑动把最上面一张甩到最底下，轻点看大图
-  const renderDeck = () => {
-    const root = $('deck');
-    const cards = (data.gallery || []).map((item, i) => {
-      const entry = typeof item === 'string' ? { src: item } : item;
-      const node = el('figure', 'card');
-      const frame = el('div', 'card-photo');
-      node.style.setProperty('--hue', (i * 53 + 10) % 360);
-      node.appendChild(frame);
-      node.appendChild(el('figcaption', '', entry.caption || ''));
-      root.appendChild(node);
-
-      const card = { node, src: entry.src, caption: entry.caption, loaded: false, tilt: (i % 2 ? 1 : -1) * (2 + (i * 37) % 5) };
-      const empty = () => {
-        frame.textContent = entry.src || '未设置照片';
-        frame.classList.add('is-empty');
-      };
-      if (!entry.src) {
-        empty();
-        return card;
-      }
-      const img = new Image();
-      img.alt = entry.caption || '';
-      img.draggable = false;
-      img.onload = () => { card.loaded = true; };
-      img.onerror = empty;
-      show(img, entry.src);
-      frame.appendChild(img);
-      return card;
-    });
-
-    const order = cards.map((_, i) => i);
-    $('deckTotal').textContent = pad(cards.length);
-    if (!cards.length) return;
-
-    // instant：刚被甩出去的那张要瞬间回到堆底，不能再播一遍飞回来的动画
-    const layout = (instant) => {
-      order.forEach((index, depth) => {
-        const card = cards[index];
-        const d = Math.min(depth, 3);
-        const style = card.node.style;
-        style.transition = card === instant ? 'none' : '';
-        style.zIndex = order.length - depth;
-        style.opacity = depth < 4 ? 1 : 0;
-        style.transform = depth ? `translateY(${d * 12}px) scale(${1 - d * 0.05}) rotate(${card.tilt}deg)` : 'none';
-      });
-      $('deckIndex').textContent = pad(order[0] + 1);
-      if (instant) requestAnimationFrame(() => { instant.node.style.transition = ''; });
-    };
-
-    let drag = null;
-    let busy = false;
-    let tapped = null;
-
-    const release = (cancelled) => {
-      if (!drag) return;
-      const { card, dx, time, at } = drag;
-      const duration = performance.now() - time;
-      drag = null;
-      card.node.style.transition = '';
-
-      const flick = Math.abs(dx) > 30 && Math.abs(dx) / duration > 0.5;
-      if (!cancelled && cards.length > 1 && (Math.abs(dx) > 90 || flick)) {
-        const sign = dx > 0 ? 1 : -1;
-        busy = true;
-        feedback.fire('swipe', null, true);
-        card.node.style.transform = `translateX(${sign * 150}%) rotate(${sign * 26}deg)`;
-        card.node.style.opacity = 0;
-        setTimeout(() => {
-          order.push(order.shift());
-          layout(card);
-          busy = false;
-        }, 300);
-        return;
-      }
-      if (!cancelled && Math.abs(dx) < 8 && duration < 400) tapped = { card, at };
-      layout();
-    };
-
-    root.addEventListener('pointerdown', (e) => {
-      if (busy || drag) return;
-      tapped = null;
-      const card = cards[order[0]];
-      card.node.classList.remove('is-nudging');
-      card.node.style.transition = 'none';
-      drag = { card, id: e.pointerId, x: e.clientX, dx: 0, time: performance.now(), at: localPoint(e) };
-      try { root.setPointerCapture(e.pointerId); } catch (err) {}
-    });
-    root.addEventListener('pointermove', (e) => {
-      if (!drag || e.pointerId !== drag.id) return;
-      drag.dx = e.clientX - drag.x;
-      drag.card.node.style.transform = `translateX(${drag.dx}px) rotate(${drag.dx / 16}deg)`;
-    });
-    root.addEventListener('pointerup', () => release(false));
-    root.addEventListener('pointercancel', () => release(true));
-    // 轻点已经在 release 里处理了，这里拦住冒泡，免得再触发全局的点击爱心
-    // 看大图等 click 再开，道理和星空里点星星一样：松手就盖上来的话，这一下的 click 会落在大图上把它关掉
-    root.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const tap = tapped;
-      tapped = null;
-      if (!tap) return;
-      feedback.fire(tap.card.loaded ? 'open' : 'tap', tap.card.loaded ? tap.at : null);
-      if (tap.card.loaded) lightbox.open(tap.card.src, tap.card.caption);
-    });
-
-    layout();
-    $('deckPage').addEventListener('enter', () => {
-      cards[order[0]].node.classList.add('is-nudging');
-    }, { once: true });
   };
 
   // 数字
@@ -4774,7 +4642,6 @@
   document.title = `${data.me || ''} & ${data.her || ''} · 相爱 ${years} 周年`;
   const elapsed = renderHero();
   renderMoments();
-  renderDeck();
   renderNumbers(elapsed);
   renderLetter();
   renderEnding();

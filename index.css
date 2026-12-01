@@ -487,97 +487,6 @@ html.is-standalone .app {
   white-space: pre-line;
 }
 
-/* 照片堆 */
-.deck {
-  position: relative;
-  flex: 1;
-  margin: 12px 0;
-  display: grid;
-  place-items: center;
-  touch-action: pan-y;
-}
-
-.card {
-  position: absolute;
-  width: min(68vw, 300px, 38vh);
-  padding: 9px 9px 0;
-  background: #fff;
-  color: var(--paper-ink);
-  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.45);
-  transition: transform 0.45s var(--ease), opacity 0.35s ease;
-  will-change: transform;
-}
-
-.card-photo {
-  aspect-ratio: 4 / 5;
-  overflow: hidden;
-  background: #e9dfcf;
-}
-
-.card-photo img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  -webkit-user-drag: none;
-  pointer-events: none;
-}
-
-.card-photo.is-empty {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 12px;
-  font-family: var(--sans);
-  font-size: 12px;
-  color: rgba(255, 255, 255, 0.85);
-  word-break: break-all;
-  text-align: center;
-  background: linear-gradient(150deg, hsl(var(--hue) 45% 42%), hsl(calc(var(--hue) + 50) 50% 30%));
-}
-
-.card figcaption {
-  height: 40px;
-  line-height: 40px;
-  font-size: 13px;
-  text-align: center;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.card.is-nudging {
-  animation: nudge 1.3s var(--ease) 0.9s;
-}
-
-@keyframes nudge {
-  30% { transform: translateX(-38px) rotate(-5deg); }
-  65% { transform: translateX(22px) rotate(3deg); }
-}
-
-.deck-meta {
-  position: relative;
-  text-align: center;
-  font-family: var(--numeral);
-  font-size: 14px;
-  letter-spacing: 0.16em;
-  color: var(--ink-soft);
-}
-
-.deck-meta b {
-  font-weight: 400;
-  font-size: 20px;
-  color: var(--gold);
-}
-
-.deck-tip {
-  font-family: var(--sans);
-  font-size: 11px;
-  letter-spacing: 0.2em;
-  margin-left: 12px;
-  opacity: 0.8;
-}
-
 /* 数字 */
 .numbers {
   position: relative;
@@ -1022,44 +931,8 @@ html.is-standalone .app {
   to { transform: rotate(var(--a)) translateY(var(--d)) scale(0.2); opacity: 0; }
 }
 
-/* 大图查看 */
-.lightbox {
-  position: absolute;
-  inset: 0;
-  z-index: 50;
-  background: rgba(8, 6, 5, 0.95);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-  animation: fade-in 0.3s ease;
-}
-
-.lightbox[hidden] {
-  display: none;
-}
-
-.lightbox img {
-  max-width: 100%;
-  max-height: 82%;
-  object-fit: contain;
-  animation: zoom-in 0.4s var(--ease);
-}
-
-.lightbox p {
-  margin-top: 14px;
-  font-size: 14px;
-  color: var(--ink-soft);
-  min-height: 1.8em;
-}
-
 @keyframes fade-in {
   from { opacity: 0; }
-}
-
-@keyframes zoom-in {
-  from { transform: scale(0.86); opacity: 0; }
 }
 
 /* 开场 */
