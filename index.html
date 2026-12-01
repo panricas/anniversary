@@ -32,11 +32,11 @@
         ['resize', 'orientationchange', 'pageshow'].forEach((type) => window.addEventListener(type, fit));
       })();
     </script>
-    <link rel="stylesheet" href="./index.css?v=1796130236" />
+    <link rel="stylesheet" href="./index.css?v=1796131209" />
     <!-- 还在密码页的时候，就把开门后马上要用的东西取起来：页面的脚本、飞船驾驶舱的两张图、哥特体的字 -->
-    <link rel="preload" as="script" href="./index.js?v=1796130236" />
-    <link rel="preload" as="image" href="./art/cockpit-form.webp?v=1796130236" />
-    <link rel="preload" as="image" href="./art/cockpit-depth.webp?v=1796130236" />
+    <link rel="preload" as="script" href="./index.js?v=1796131209" />
+    <link rel="preload" as="image" href="./art/cockpit-form.webp?v=1796131209" />
+    <link rel="preload" as="image" href="./art/cockpit-depth.webp?v=1796131209" />
     <link rel="preload" as="font" type="font/ttf" href="./fonts/UnifrakturCook-Bold.ttf" crossorigin />
   </head>
   <body>
@@ -161,9 +161,9 @@
                外面那层是整个舱的姿态：比屏幕大一圈，拐弯时跟着侧倾，一路上晃，都由脚本每帧写 -->
           <div class="cockpit-rig" id="cockpitRig">
           <div class="cockpit-shell">
-            <img class="cockpit-body" src="./art/cockpit.webp?v=1796130236" alt="" decoding="async" />
-            <img class="cockpit-lit" data-src="./art/cockpit-lit.webp?v=1796130236" alt="" decoding="async" />
-            <canvas class="cockpit-glow" id="cockpitGlow" data-form="./art/cockpit-form.webp?v=1796130236" data-depth="./art/cockpit-depth.webp?v=1796130236"></canvas>
+            <img class="cockpit-body" src="./art/cockpit.webp?v=1796131209" alt="" decoding="async" />
+            <img class="cockpit-lit" data-src="./art/cockpit-lit.webp?v=1796131209" alt="" decoding="async" />
+            <canvas class="cockpit-glow" id="cockpitGlow" data-form="./art/cockpit-form.webp?v=1796131209" data-depth="./art/cockpit-depth.webp?v=1796131209"></canvas>
             <svg class="cockpit-read" viewBox="0 0 390 929" aria-hidden="true">
               <!-- 下面的坐标是按旧图（视线点 195,439、焦距 520）量的；现在的图视线点在 195,524、焦距 440，整组换算过去 -->
               <g transform="translate(195 524) scale(0.8462) translate(-195 -439)">
@@ -292,7 +292,7 @@
     </div>
 
     <!-- 正文是加密的：lock.js 验过密码、解开之后，才由它去加载 index.js -->
-    <script src="./vault.js?v=1796130236"></script>
-    <script src="./lock.js?v=1796130236"></script>
+    <script src="./vault.js?v=1796131209"></script>
+    <script src="./lock.js?v=1796131209"></script>
   </body>
 </html>

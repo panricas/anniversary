@@ -3228,7 +3228,7 @@
           ...seat,
           // 它在这一幕里的位置（整幕自转之前的）
           home: scene.curve ? scene.curve(seat.u) : [Math.cos(seat.angle) * seat.reach, seat.lift, Math.sin(seat.angle) * seat.reach],
-          bob: 0, nudge: 0, wide: 0,
+          bob: 0, nudge: 0, wide: 0, slot: null, show: 0,
           thumb: null,
           ratio: 0,
           missing: !photo.src,
@@ -3950,18 +3950,34 @@
 
       ctx.font = LABEL;
       ctx.textBaseline = 'middle';
-      // 镜头压得低的时候几颗星几乎排成一行，小字会叠在一起：挨得太近的上下错开，慢慢挪过去不跳
-      const taken = [];
-      for (const n of nodes) {
-        if (!scene.stems || !n.front || !n.grow || !n.photo.title) continue;
-        if (!n.wide) n.wide = ctx.measureText(n.photo.title).width;
-        const x0 = n.sx > w * 0.6 ? n.sx - 17 - n.wide : n.sx + 17;
-        let y = n.sy;
-        for (const t of taken) {
-          if (x0 < t.x1 + 6 && x0 + n.wide > t.x0 - 6 && Math.abs(y - t.y) < 14) y = t.y + (n.sy + n.nudge >= t.y ? 14 : -14);
+      // 星星一多，小字会叠在一起、压在别的星星上：离得近的先占位置，挨得太近的上下错开，
+      // 错开了还放不下的先淡掉，等星系转开了再亮回来。已经亮着的字优先留着，免得两行字来回抢
+      if (scene.stems) {
+        const taken = [];
+        for (const n of nodes) {
+          if (n.front && n.grow) taken.push({ x0: n.sx - 10, x1: n.sx + 10, y: n.sy, half: 10, own: n });
         }
-        n.nudge += (y - n.sy - n.nudge) * Math.min(1, 0.14 * step);
-        taken.push({ x0, x1: x0 + n.wide, y });
+        const rank = (n) => n.depth - (n.slot === null ? 0 : 0.2);
+        const queue = nodes.filter((n) => n.front && n.grow && n.photo.title).sort((a, b) => rank(a) - rank(b));
+        for (const n of nodes) if (queue.indexOf(n) < 0) n.slot = null;
+        for (const n of queue) {
+          if (!n.wide) n.wide = ctx.measureText(n.photo.title).width;
+          const x0 = n.sx > w * 0.6 ? n.sx - 17 - n.wide : n.sx + 17;
+          const fits = (dy) => taken.every((t) => t.own === n || x0 >= t.x1 + 5 || x0 + n.wide <= t.x0 - 5
+            || Math.abs(n.sy + dy - t.y) >= t.half + 7);
+          const tries = n.slot === null ? [0, 14, -14] : [n.slot, 0, 14, -14];
+          n.slot = null;
+          for (const dy of tries) {
+            if (!fits(dy)) continue;
+            n.slot = dy;
+            break;
+          }
+          if (n.slot !== null) {
+            n.nudge += (n.slot - n.nudge) * Math.min(1, 0.14 * step);
+            taken.push({ x0, x1: x0 + n.wide, y: n.sy + n.slot, half: 7, own: n });
+          }
+        }
+        for (const n of nodes) n.show += ((n.slot === null ? 0 : 1) - n.show) * Math.min(1, 0.1 * step);
       }
       for (const n of nodes) {
         if (!n.front || !n.grow) continue;
@@ -4056,12 +4072,13 @@
 
         // 旁边的小字，靠右的星星把字放在左边，免得出屏；离得远的字淡一些。
         // 星星围着爱心挂一圈的那一幕，字放在圈外：上半圈的在星星上面，下半圈的在下面
-        if (n.photo.title) {
+        const show = scene.stems ? n.show : 1;
+        if (n.photo.title && show > 0.02) {
           const left = n.sx > w * 0.6;
           const side = scene.stems ? (left ? -1 : 1) * (r + 9) : 0;
           const drop = scene.stems ? n.nudge : (n.home[1] > pivot ? -1 : 1) * (r + 13);
           ctx.globalCompositeOperation = 'source-over';
-          ctx.globalAlpha = n.grow * (n.seen ? 0.95 : 0.78) * Math.max(0.55, Math.min(1, 1.25 / n.depth));
+          ctx.globalAlpha = show * n.grow * (n.seen ? 0.95 : 0.78) * Math.max(0.55, Math.min(1, 1.25 / n.depth));
           ctx.fillStyle = n.seen ? '#ffe9c4' : '#eef3ff';
           ctx.textAlign = !scene.stems ? 'center' : left ? 'right' : 'left';
           // 字压在一片星光上，先描一圈暗边才看得清
