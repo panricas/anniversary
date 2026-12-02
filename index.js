@@ -103,7 +103,7 @@
   const feedback = (() => {
     // 安卓的震动时长（毫秒）。太短马达转不起来，手上等于没感觉，所以最短也给到十几毫秒
     const BUZZ = {
-      tap: 22, soft: 14, close: 18, swipe: 16, star: 26,
+      tap: 22, soft: 14, close: 18, swipe: 16, star: 26, sand: [14, 50, 10],
       open: [22, 60, 34], launch: [16, 40, 16, 40, 48], heart: [26, 70, 40], arrive: [48, 50, 24]
     };
 
@@ -341,6 +341,14 @@
       soft: () => chime([13, 14, 15, 17][Math.floor(Math.random() * 4)], 0, 0.9, 0.14, 0.7),
       swipe: () => { sweep(0, 0.3, 0.08, 2400, 900, 0.3, 0.3); run([5, 7, 8], 0, 0.045, 0.7, 0.24, 0.4); },
       close: () => { chime(8, 0, 0.9, 0.3, 0.5); chime(5, 0.11, 1.3, 0.3, 0.6); pluck(0, 0.11, 0.9, 0.14, 0.4); },
+      // 信上的字化成沙被吹走：一阵从低往高、慢慢散开的风，风里零星几颗很轻的亮音，最后落一个往下走的和弦
+      sand: () => {
+        sweep(0, 2.8, 0.07, 500, 4200, 0.35, 0.6);
+        sweep(0.5, 2.4, 0.035, 1800, 6000, 0.3, 0.7);
+        [17, 15, 18, 20, 17, 22].forEach((step, i) => chime(step, 0.25 + i * 0.32 + Math.random() * 0.12, 1.2, 0.05, 0.95));
+        pluck(8, 0, 1.4, 0.16, 0.5);
+        pluck(3, 0.18, 1.8, 0.12, 0.6);
+      },
       open: () => {
         run([0, 3, 5, 7, 8], 0, 0.07, 1.2, 0.3, 0.5);
         pad([0, 3, 7], 0.2, 1.8, 0.2, 0.5);
@@ -4558,16 +4566,149 @@
       }, reduceMotion ? 0 : 1250);
     });
 
+    // 收起信：看得见的字先化成沙，从左往右被一阵风慢慢吹散，吹完了信纸再合上
+    let closing = false;
     $('sheetClose').addEventListener('click', (e) => {
       e.stopPropagation();
-      sheet.classList.remove('is-open');
-      envelope.classList.remove('is-open');
-      setTimeout(() => {
-        sheet.hidden = true;
-        opening = false;
-      }, 600);
+      if (closing) return;
+      closing = true;
+      const fold = () => {
+        sheet.classList.remove('is-open');
+        envelope.classList.remove('is-open');
+        setTimeout(() => {
+          sheet.hidden = true;
+          sheet.classList.remove('is-blowing');
+          body.style.visibility = '';
+          opening = false;
+          closing = false;
+        }, 600);
+      };
+      if (reduceMotion) fold();
+      else blowAway(sheet, body).then(fold, fold);
     });
   };
+
+  // 把一块区域里看得见的字原样画到画布上，每个有墨的像素变成一粒沙；字先停在原处，
+  // 风从左边吹过来，吹到哪儿哪儿的沙就被卷起来，往右上方飘、打着旋、慢慢变淡
+  const blowAway = (host, body) => new Promise((done) => {
+    const box = host.getBoundingClientRect();
+    const ratio = Math.min(window.devicePixelRatio || 1, 2);
+    const W = Math.round(box.width * ratio);
+    const H = Math.round(box.height * ratio);
+    if (!W || !H) return done();
+    const art = document.createElement('canvas');
+    art.width = W;
+    art.height = H;
+    const g = art.getContext('2d', { willReadFrequently: true });
+    g.scale(ratio, ratio);
+    g.textBaseline = 'middle';
+    // 一个字一个字地量它在屏幕上的位置，照着它的字体和颜色画上去
+    const range = document.createRange();
+    const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const style = getComputedStyle(node.parentElement);
+      g.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+      g.fillStyle = style.color;
+      const text = node.textContent;
+      for (let i = 0; i < text.length; i++) {
+        if (!text[i].trim()) continue;
+        range.setStart(node, i);
+        range.setEnd(node, i + 1);
+        const r = range.getBoundingClientRect();
+        if (r.bottom < box.top || r.top > box.bottom || !r.width) continue;
+        g.fillText(text[i], r.left - box.left, r.top - box.top + r.height / 2);
+      }
+    }
+    const ink = g.getImageData(0, 0, W, H).data;
+    // 每粒沙：起点、颜色、透明度、什么时候被风卷起来、往哪儿飘
+    const xs = [];
+    for (let i = 3; i < ink.length; i += 4) if (ink[i] > 24) xs.push(i >> 2);
+    const n = xs.length;
+    if (!n) return done();
+    const px = new Float32Array(n);
+    const py = new Float32Array(n);
+    const alpha = new Float32Array(n);
+    const start = new Float32Array(n);
+    const vx = new Float32Array(n);
+    const vy = new Float32Array(n);
+    const turn = new Float32Array(n);
+    const life = new Float32Array(n);
+    const rgb = new Uint32Array(n);
+    const unit = ratio;
+    xs.forEach((at, k) => {
+      const x = at % W;
+      const y = (at / W) | 0;
+      px[k] = x;
+      py[k] = y;
+      alpha[k] = ink[at * 4 + 3] / 255;
+      rgb[k] = ink[at * 4] | (ink[at * 4 + 1] << 8) | (ink[at * 4 + 2] << 16);
+      // 风从左往右扫过去，稍微斜一点（下面的先走一步），同一处的沙也不是一起走的
+      start[k] = (x / W) * 1.6 + (1 - y / H) * 0.4 + Math.random() * 0.5;
+      vx[k] = (6 + Math.random() * 64) * unit;
+      vy[k] = (-34 + Math.random() * 44) * unit;
+      turn[k] = Math.random() * Math.PI * 2;
+      life[k] = 1.4 + Math.random() * 1.2;
+    });
+    const sand = document.createElement('canvas');
+    sand.className = 'sand';
+    sand.width = W;
+    sand.height = H;
+    const out = sand.getContext('2d');
+    const frame = out.createImageData(W, H);
+    const pixels = new Uint32Array(frame.data.buffer);
+    host.appendChild(sand);
+    host.classList.add('is-blowing');
+    body.style.visibility = 'hidden';
+    // 被风卷起来以后颜色往暖金色偏一点，像沙子迎着光
+    const GOLD = [200, 160, 96];
+    const begin = performance.now();
+    const step = (now) => {
+      const t = (now - begin) / 1000;
+      pixels.fill(0);
+      let alive = 0;
+      for (let k = 0; k < n; k++) {
+        const age = t - start[k];
+        let x = px[k];
+        let y = py[k];
+        let a = alpha[k];
+        let c = rgb[k];
+        if (age > 0) {
+          const f = age / life[k];
+          if (f >= 1) continue;
+          // 越飘越快，往上飘的同时打着小旋
+          x += vx[k] * (age + age * age * 0.7);
+          y += vy[k] * age + Math.sin(age * 2.4 + turn[k]) * 12 * unit * age;
+          // 飘起来以后先清清楚楚地飞一阵，快没了才淡下去
+          a = Math.min(1, a * 1.3) * (1 - f * f);
+          const mix = Math.min(1, age * 1.6);
+          const r = c & 255;
+          const gg = (c >> 8) & 255;
+          const b = (c >> 16) & 255;
+          c = (r + (GOLD[0] - r) * mix) | ((gg + (GOLD[1] - gg) * mix) << 8) | ((b + (GOLD[2] - b) * mix) << 16);
+        }
+        alive++;
+        const ix = x | 0;
+        const iy = y | 0;
+        if (ix < 0 || iy < 0 || ix >= W - 1 || iy >= H - 1) continue;
+        const dot = (c | (((a * 255) | 0) << 24)) >>> 0;
+        const at = iy * W + ix;
+        pixels[at] = dot;
+        // 飞起来的沙一部分是两个像素见方的粗粒，看得出是一粒一粒的
+        if (age > 0 && unit > 1 && (k & 3) === 0) {
+          pixels[at + 1] = dot;
+          pixels[at + W] = dot;
+          pixels[at + W + 1] = dot;
+        }
+      }
+      out.putImageData(frame, 0, 0);
+      if (alive && t < 7) requestAnimationFrame(step);
+      else {
+        sand.remove();
+        done();
+      }
+    };
+    requestAnimationFrame(step);
+  });
 
   // 结尾：进入后自动放烟花，点哪里哪里再放一枚，点爱心放一枚心形的
   const renderEnding = () => {
